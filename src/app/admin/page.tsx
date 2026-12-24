@@ -2,6 +2,7 @@ import { EVENTS, PRODUCTS } from "@/lib/data";
 import { idr } from "@/lib/core";
 import { listOrders, orderStats } from "@/lib/store";
 import { ShieldCheck, Users, Store, CreditCard, ScrollText } from "lucide-react";
+import { isProduction } from "@/lib/demo-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ const RBAC = [
 ];
 
 export default async function AdminPage() {
+  if (isProduction()) return <div className="mx-auto max-w-3xl px-4 py-20"><h1 className="text-2xl font-bold">Admin access is not configured</h1><p className="mt-3 text-slate-600">Configure user authentication and platform-admin permissions before showing transaction data in production.</p></div>;
   const orders = await listOrders(); const s = orderStats(orders);
   const cards = [
     { i: <CreditCard/>, label: "Revenue live (lunas)", value: idr(s.revenue) },

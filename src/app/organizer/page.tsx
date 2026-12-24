@@ -2,10 +2,12 @@ import { EVENTS } from "@/lib/data";
 import { idr } from "@/lib/core";
 import { listOrders, orderStats } from "@/lib/store";
 import { TrendingUp, Ticket, ShoppingBag, Percent } from "lucide-react";
+import { isProduction } from "@/lib/demo-guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrganizerPage() {
+  if (isProduction()) return <div className="mx-auto max-w-3xl px-4 py-20"><h1 className="text-2xl font-bold">Organizer access is not configured</h1><p className="mt-3 text-slate-600">Configure user authentication and organization permissions before showing organizer data in production.</p></div>;
   const orders = await listOrders();
   const s = orderStats(orders);
   const gross = EVENTS.reduce((sum, e) => sum + e.tickets.reduce((a, t) => a + t.price * t.sold, 0), 0);

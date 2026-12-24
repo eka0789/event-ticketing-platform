@@ -28,6 +28,7 @@
 - Demo payment confirmation and a Midtrans webhook signature verifier.
 - QR ticket token generation, ticket wallet, and repeat-scan detection.
 - Organizer/admin overview pages and health endpoint.
+- Demo order, payment, order-list, and check-in APIs fail closed in production until authentication and persistent tenant-scoped storage are configured.
 - Unit tests for pricing, order transitions, QR tokens, webhook signatures, inventory behavior, and event filters.
 - Phase 1 product requirements and target architecture in [docs/phase-1-architecture.md](docs/phase-1-architecture.md).
 
@@ -60,7 +61,7 @@ Orders are stored under the runtime `data/orders.json` file. This store is conve
 
 ## Payment configuration
 
-The local checkout has a clearly labelled simulated payment action. It does not charge a card or confirm a transfer. The Midtrans webhook route expects `MIDTRANS_SERVER_KEY` and verifies the provider signature. No live Midtrans payment creation, Xendit adapter/webhook, refunds, or settlement workflow is wired in this MVP.
+The local checkout has a clearly labelled simulated payment action. It does not charge a card or confirm a transfer, and demo commerce routes are disabled when `NODE_ENV=production`. The Midtrans webhook route expects `MIDTRANS_SERVER_KEY` and verifies the provider signature. No live Midtrans payment creation, Xendit adapter/webhook, refunds, or settlement workflow is wired in this MVP.
 
 ## Architecture and security boundary
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createOrder, CheckoutError } from "@/lib/store";
 import { manualAdapter } from "@/lib/core";
+import { demoRouteUnavailable } from "@/lib/demo-guard";
 
 const Schema = z.object({
   name: z.string().min(2), email: z.string().email(),
@@ -11,6 +12,8 @@ const Schema = z.object({
 });
 
 export async function POST(req: Request) {
+  const unavailable = demoRouteUnavailable();
+  if (unavailable) return unavailable;
   const parsed = Schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Format order tidak valid" }, { status: 422 });
   try {
