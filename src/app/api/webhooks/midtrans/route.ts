@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
-import { verifyMidtrans } from "@/lib/core";
-import { markPaid } from "@/lib/store";
+import { processMidtransWebhook } from "@/lib/payments";
 
-/** Midtrans server-to-server notification. Order is marked paid ONLY after
- *  the SHA512 signature verifies against MIDTRANS_SERVER_KEY. */
+/** Midtrans server-to-server notification. Paid only after the SHA512 signature verifies
+ *  against MIDTRANS_SERVER_KEY and amount/currency match the order. */
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
-  if (!body?.order_id || !body?.signature_key) return NextResponse.json({ error: "Bad payload" }, { status: 400 });
-  const ok = verifyMidtrans(body, process.env.MIDTRANS_SERVER_KEY ?? "");
-  if (!ok) return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
-  if (String(body.transaction_status) === "settlement" || String(body.transaction_status) === "capture") {
-    await markPaid(String(body.order_id), String(body.transaction_id ?? "midtrans"));
+  const raw = await req.text();
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Payload bukan JSON" }, { status: 400 });
   }
-  return NextResponse.json({ status: "ok" });
+  const result = processMidtransWebhook(body);
+  if (result.httpStatus !== 200) return NextResponse.json({ error: result.error }, { status: result.httpStatus });
+  return NextResponse.json({ status: result.outcome, duplicate: result.duplicate ?? false, orderStatus: result.order?.status ?? null });
 }

@@ -1,13 +1,24 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { validateTicket } from "@/lib/store";
-import { demoRouteUnavailable } from "@/lib/demo-guard";
+import { TicketAuthError, validateAndCheckin } from "@/lib/tickets";
+import { currentUser } from "@/lib/session";
+import { apiError, crossOriginRejected, readJson } from "@/lib/http";
 
+const Schema = z.object({ token: z.string().min(8).max(300), eventId: z.string().max(120).optional().nullable() });
+
+/** Event-scoped check-in: the signed-in staff member must be assigned to the event. */
 export async function POST(req: Request) {
-  const unavailable = demoRouteUnavailable();
-  if (unavailable) return unavailable;
-  const parsed = z.object({ token: z.string().min(8).max(300) }).safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Kode tiket tidak valid" }, { status: 422 });
-  const { result, ticket } = await validateTicket(parsed.data.token);
-  return NextResponse.json({ result, ticket: ticket ? { title: ticket.title, category: ticket.category, checkedInAt: ticket.checkedInAt } : null });
+  const cross = crossOriginRejected(req);
+  if (cross) return cross;
+  const user = await currentUser();
+  if (!user) return apiError(401, "UNAUTHENTICATED", "Silakan masuk sebagai staff check-in");
+  const parsed = Schema.safeParse(await readJson(req));
+  if (!parsed.success) return apiError(422, "INVALID_INPUT", "Kode tiket tidak valid");
+  try {
+    const { result, ticket } = validateAndCheckin({ token: parsed.data.token, eventId: parsed.data.eventId ?? null, staffUserId: user.id });
+    return NextResponse.json({ result, ticket: ticket ? { ticketId: ticket.ticketId, eventId: ticket.eventId, title: ticket.eventTitle, category: ticket.category, holderName: ticket.holderName, checkedInAt: ticket.checkedInAt } : null });
+  } catch (err) {
+    if (err instanceof TicketAuthError) return apiError(err.status, "FORBIDDEN", err.message);
+    return apiError(500, "SERVER_ERROR", "Validasi tiket gagal");
+  }
 }

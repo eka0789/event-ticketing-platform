@@ -18,6 +18,19 @@ export function calculateTotals(items: { price: number; qty: number }[], coupon:
 
 export class OversellError extends Error { constructor(k: string) { super(`Stok habis: ${k}`); } }
 
+/** Split an integer amount across weights using largest-remainder rounding, so the shares
+ *  always sum exactly to `total` (no lost or invented rupiah). */
+export function allocate(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (total === 0 || sum === 0) return weights.map(() => 0);
+  const raw = weights.map((w) => (total * w) / sum);
+  const shares = raw.map((v) => Math.floor(v));
+  const remainder = total - shares.reduce((a, b) => a + b, 0);
+  const order = raw.map((v, i) => ({ i, frac: v - Math.floor(v) })).sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (let k = 0; k < remainder; k++) shares[order[k % order.length].i] += 1;
+  return shares;
+}
+
 /** Atomic (single-process) reservation guard. In production the same rule is enforced by
  *  a Postgres RPC with SELECT ... FOR UPDATE (see supabase/migrations/0001_init.sql). */
 export class Inventory {
@@ -50,7 +63,7 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   processing: ["partially_fulfilled", "completed", "refund_pending"],
   partially_fulfilled: ["completed", "refund_pending"],
   completed: ["refund_pending"],
-  refund_pending: ["partially_refunded", "refunded"],
+  refund_pending: ["partially_refunded", "refunded", "paid"],
   partially_refunded: ["refunded"],
   cancelled: [], expired: [], refunded: [], failed: ["awaiting_payment"],
 };

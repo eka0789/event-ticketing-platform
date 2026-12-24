@@ -34,7 +34,9 @@ yarn-error.log*
 .env*
 !.env.example
 
-# runtime order store (contains ticket tokens) + local server files
+# runtime local database + local server files (never commit customer data)
+/data/*.db
+/data/*.db-*
 /data/orders.json
 server.log
 .server.pid

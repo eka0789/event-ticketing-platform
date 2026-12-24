@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-/** File-backed demo routes have no user authentication or tenant isolation. */
+/** Local demo-only shortcuts (e.g. POST /api/payments, which settles a manual order without
+ *  an admin or a verified provider notification) are disabled in production. */
 export function demoRouteUnavailable() {
   if (process.env.NODE_ENV !== "production") return null;
   return NextResponse.json(

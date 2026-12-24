@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
-import { listOrders } from "@/lib/store";
-import { demoRouteUnavailable } from "@/lib/demo-guard";
+import { expireStaleOrders, listOrdersForUser } from "@/lib/commerce";
+import { ticketsForOrder } from "@/lib/tickets";
+import { currentUser } from "@/lib/session";
+import { getDb } from "@/lib/db";
+import { apiError } from "@/lib/http";
+
 export const dynamic = "force-dynamic";
+
+/** Customer's own orders with their wallet tickets. Never returns other users' orders. */
 export async function GET() {
-  const unavailable = demoRouteUnavailable();
-  if (unavailable) return unavailable;
-  return NextResponse.json({ orders: await listOrders() });
+  const user = await currentUser();
+  if (!user) return apiError(401, "UNAUTHENTICATED", "Silakan masuk terlebih dahulu");
+  const db = getDb();
+  db.tx(() => expireStaleOrders(db));
+  const orders = listOrdersForUser(user.id, db).map((o) => ({ ...o, tickets: ticketsForOrder(o.id, db) }));
+  return NextResponse.json({ orders });
 }

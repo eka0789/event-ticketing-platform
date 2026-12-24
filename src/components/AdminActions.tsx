@@ -1,0 +1,53 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+
+type Refund = { id: string; orderId: string; requesterName?: string; requesterEmail?: string; amount: number; status: string; reason: string; provider?: string | null; providerRef: string | null };
+
+export function RefundActions({ refund }: { refund: Refund }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
+
+  async function act(action: "approve" | "reject" | "execute" | "mark_succeeded") {
+    let providerRef: string | undefined;
+    if (action === "mark_succeeded") {
+      providerRef = window.prompt("Tempel referensi refund dari dashboard provider (midtrans/xendit):") ?? undefined;
+      if (!providerRef) return;
+    }
+    if (action === "execute" && !window.confirm("Catat bahwa dana refund sudah ditransfer manual ke pembeli? Tindakan ini mengubah order menjadi refunded dan tidak bisa dibatalkan.")) return;
+    setBusy(true); setMsg("");
+    try {
+      const res = await fetch("/api/admin/refunds", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refundId: refund.id, action, providerRef }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message ?? "Aksi gagal");
+      router.refresh();
+    } catch (err) { setMsg(err instanceof Error ? err.message : "Aksi gagal"); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="flex flex-wrap gap-1.5 items-center">
+      {refund.status === "requested" && <><button disabled={busy} onClick={() => act("approve")} className="bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 rounded-full disabled:opacity-50">Setujui</button>
+        <button disabled={busy} onClick={() => act("reject")} className="border border-red-300 text-red-700 text-xs font-bold px-3 py-1.5 rounded-full disabled:opacity-50">Tolak</button></>}
+      {refund.status === "approved" && refund.provider === "manual" && <button disabled={busy} onClick={() => act("execute")} className="bg-indigo-600 text-white text-xs font-bold px-3 py-1.5 rounded-full disabled:opacity-50">Catat Refund Manual Selesai</button>}
+      {refund.status === "approved" && refund.provider !== "manual" && <button disabled={busy} onClick={() => act("mark_succeeded")} className="bg-indigo-600 text-white text-xs font-bold px-3 py-1.5 rounded-full disabled:opacity-50">Catat Refund {String(refund.provider ?? "").toUpperCase()} Selesai</button>}
+      {refund.status === "approved" && refund.provider !== "manual" && <span className="text-[11px] text-slate-500">Proses dulu di dashboard {refund.provider}.</span>}
+      {msg && <span role="alert" className="text-xs text-red-600">{msg}</span>}
+    </div>
+  );
+}
+
+export function ConfirmManualButton({ orderId }: { orderId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
+  async function confirm() {
+    if (!window.confirm("Konfirmasi bahwa dana transfer manual untuk order ini sudah masuk? Tiket akan diterbitkan.")) return;
+    setBusy(true); setMsg("");
+    try {
+      const res = await fetch("/api/admin/payments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message ?? "Gagal konfirmasi");
+      router.refresh();
+    } catch (err) { setMsg(err instanceof Error ? err.message : "Gagal konfirmasi"); } finally { setBusy(false); }
+  }
+  return <span className="inline-flex items-center gap-2"><button disabled={busy} onClick={confirm} className="bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-full disabled:opacity-50">Dana masuk, terbitkan tiket</button>{msg && <span role="alert" className="text-xs text-red-600">{msg}</span>}</span>;
+}
