@@ -135,8 +135,9 @@ required role.
 ## What is not wired
 
 - The runtime uses SQLite only. There is no Supabase/Postgres client in the app; the SQL
-  migrations in `supabase/migrations/` are prepared for the production target but have not
-  been executed against a live Supabase project.
+  migrations in `supabase/migrations/` are prepared for the production target. `0002` was
+  exercised on local PostgreSQL 16 with a Supabase-style role stub (not Supabase Cloud), and
+  the app does not execute it.
 - Email/SMS delivery, monitoring/alerting, automated payouts and hosted deployment are
   external and not part of this repository runtime.
 - Midtrans/Xendit adapter code has unit-level verification of signatures/webhook handling

@@ -11,7 +11,7 @@ audit logs.
 > as far as the codebase allows, and verified locally with automated tests, typecheck,
 > lint, build and a production-mode HTTP smoke run. **Production hosting and provider
 > sandbox verification are not done**: the runtime database is local SQLite rather than
-> Supabase/Postgres, the Supabase migrations have not been executed against a live project,
+> Supabase/Postgres (migration `0002` divalidasi di PostgreSQL 16 lokal dengan stub Supabase, belum di Supabase Cloud),
 > and the Midtrans/Xendit adapters have not been exercised with real sandbox credentials.
 > See [docs/roadmap-status.md](docs/roadmap-status.md) for the precise boundary and
 > remaining external gates.
