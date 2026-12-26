@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight, CalendarDays, MapPin, Search } from "lucide-react";
 import { listPublicEvents } from "@/lib/catalog";
 import { idr } from "@/lib/core";
+import { staggerDelayMs } from "@/lib/motion";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +67,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
       </form>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {list.map((e) => {
+        {list.map((e, index) => {
           const isFree = e.tickets.some((t) => t.price === 0);
           const minPrice = e.tickets.length ? Math.min(...e.tickets.map((t) => t.price)) : 0;
           const remaining = e.tickets.reduce((sum, t) => sum + t.remaining, 0);
@@ -74,7 +75,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
             <Link
               key={e.slug}
               href={`/events/${e.slug}`}
-              className="ruang-card-interactive ruang-reveal overflow-hidden flex flex-col"
+              className="ruang-card-interactive kn-stagger-item overflow-hidden flex flex-col"
+              style={{ ["--stagger-delay" as string]: `${staggerDelayMs(index, list.length)}ms` }}
             >
               <div
                 className={`bg-gradient-to-br ${e.color}`}

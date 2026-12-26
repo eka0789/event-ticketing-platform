@@ -61,7 +61,7 @@ export default async function AdminPage() {
   const logs = auditLogs(db, 18);
   const orgs = db.all<{ id: string; name: string; slug: string; fee_bps: number; status: string }>(
     "select id, name, slug, fee_bps, status from organizations order by name"
-  );
+  ).map((o) => ({ id: o.id, name: o.name, slug: o.slug, fee_bps: o.fee_bps, status: o.status }));
 
   const cards = [
     { icon: <CreditCard size={18} aria-hidden="true" />, label: "Pendapatan platform (fee bersih)", value: idr(s.platformRevenue), featured: true },

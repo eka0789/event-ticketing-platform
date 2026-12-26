@@ -6,6 +6,7 @@ import { checkout, CheckoutError, previewCouponPricing, settlePaid } from "../sr
 import { assignEventStaff, listEventStaff, OrgError, removeEventStaff } from "../src/lib/orgs";
 import { orgFinance, orgOrders, platformSummary } from "../src/lib/reporting";
 import { eventCheckinStats, ticketsForOrder, validateAndCheckin } from "../src/lib/tickets";
+import { MOTION_TOKENS, staggerDelayMs } from "../src/lib/motion";
 import { signIn } from "../src/lib/auth";
 import { eventIdFor } from "../src/lib/seed";
 import { newCustomer } from "./helpers";
@@ -200,5 +201,15 @@ describe("event staff management & check-in stats", () => {
     const ticket = ticketsForOrder(order.order.id, db)[0];
     expect(validateAndCheckin({ token: ticket.token, eventId: jts, staffUserId: staff().id }, db).result).toBe("VALID");
     expect(eventCheckinStats(jts, db)).toMatchObject({ total: 2, valid: 1, checkedIn: 1 });
+  });
+});
+
+describe("Knowns UI motion tokens & stagger cap", () => {
+  it("caps stagger spread at <= 240ms regardless of list length", () => {
+    expect(staggerDelayMs(0, 10)).toBe(0);
+    expect(staggerDelayMs(1, 3)).toBe(48);
+    expect(staggerDelayMs(2, 3)).toBe(96);
+    expect(staggerDelayMs(19, 20)).toBeLessThanOrEqual(MOTION_TOKENS.maxStaggerSpread);
+    expect(staggerDelayMs(49, 50)).toBe(240);
   });
 });

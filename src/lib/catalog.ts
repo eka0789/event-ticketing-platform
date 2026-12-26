@@ -63,7 +63,7 @@ export function listOrgEvents(orgId: string, db: AppDb = getDb()): PublicEvent[]
 export function listOrgProducts(orgId: string, db: AppDb = getDb()) {
   return db.all<{ id: string; name: string; category: string; price: number; stock: number; reserved: number; active: number }>(
     "select id, name, category, price, stock, reserved, active from products where org_id = ? order by sort, name", orgId,
-  );
+  ).map((p) => ({ id: p.id, name: p.name, category: p.category, price: p.price, stock: p.stock, reserved: p.reserved, active: p.active }));
 }
 
 export type NewTicketType = { name: string; price: number; quota: number; desc?: string | undefined };

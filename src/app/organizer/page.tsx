@@ -197,7 +197,7 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
                           <span style={{ color: "#525c54" }}>terjual {t.sold} · ditahan {t.reserved} · sisa <strong style={{ color: "#1d2925" }}>{t.remaining}</strong>/{t.quota}</span>
                         </div>
                         <div className="ruang-progress-track" aria-hidden="true">
-                          <div className="ruang-progress-fill-accent" style={{ width: `${pct}%` }} />
+                          <div className="ruang-progress-fill-accent" style={{ transform: `scaleX(${pct / 100})` }} />
                         </div>
                       </div>
                     );

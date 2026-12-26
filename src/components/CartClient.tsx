@@ -101,7 +101,7 @@ export function TicketPicker({
               <div className="ruang-progress-track" aria-hidden="true">
                 <div
                   className={soldOut ? "ruang-progress-fill" : "ruang-progress-fill-accent"}
-                  style={{ width: `${pct}%` }}
+                  style={{ transform: `scaleX(${pct / 100})` }}
                 />
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 10, flexWrap: "wrap" }}>

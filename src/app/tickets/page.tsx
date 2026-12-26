@@ -170,7 +170,7 @@ export default function TicketsPage() {
       </header>
 
       {msg && (
-        <div role={msgErr ? "alert" : "status"} className={`no-print ruang-alert ${msgErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ marginBottom: 20 }}>
+        <div role={msgErr ? "alert" : "status"} className={`no-print kn-surface-enter ruang-alert ${msgErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ marginBottom: 20 }}>
           <span>{msg}</span>
         </div>
       )}
@@ -317,7 +317,7 @@ export default function TicketsPage() {
                   )}
 
                   {cancelOrderId === o.id && (
-                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, paddingTop: 6, borderTop: "1px dashed #d8d8ce" }}>
+                    <div className="kn-surface-enter" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, paddingTop: 6, borderTop: "1px dashed #d8d8ce" }}>
                       <span style={{ fontSize: 12, fontWeight: 600, color: "#991b1b" }}>Batalkan order ini dan lepaskan stok?</span>
                       <button type="button" disabled={actionBusy} onClick={() => cancelOrder(o.id)} className="ruang-btn ruang-btn-danger ruang-btn-sm">
                         {actionBusy ? "Membatalkan..." : "Ya, batalkan"}
@@ -329,7 +329,7 @@ export default function TicketsPage() {
                   )}
 
                   {refundOrderId === o.id && (
-                    <form onSubmit={(e) => submitRefund(e, o.id)} style={{ display: "grid", gap: 8, paddingTop: 8, borderTop: "1px dashed #d8d8ce" }}>
+                    <form onSubmit={(e) => submitRefund(e, o.id)} className="kn-surface-enter" style={{ display: "grid", gap: 8, paddingTop: 8, borderTop: "1px dashed #d8d8ce" }}>
                       <label className="ruang-label" style={{ fontSize: 12 }}>
                         Alasan pengajuan refund penuh
                         <input

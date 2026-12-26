@@ -16,10 +16,11 @@ export class AppDb {
   constructor(private readonly raw: DatabaseSync) {}
 
   get<T>(sql: string, ...params: SqlValue[]): T | undefined {
-    return this.raw.prepare(sql).get(...params) as T | undefined;
+    const row = this.raw.prepare(sql).get(...params) as T | undefined;
+    return row ? ({ ...row } as T) : undefined;
   }
   all<T>(sql: string, ...params: SqlValue[]): T[] {
-    return this.raw.prepare(sql).all(...params) as T[];
+    return (this.raw.prepare(sql).all(...params) as T[]).map((row) => ({ ...row }) as T);
   }
   run(sql: string, ...params: SqlValue[]): { changes: number } {
     const r = this.raw.prepare(sql).run(...params);

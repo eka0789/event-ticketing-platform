@@ -217,7 +217,7 @@ export default function CheckoutPage() {
     const msLeft = order.expiresAt ? Date.parse(order.expiresAt) - nowMs : null;
     return (
       <div className="ruang-page-narrow">
-        <div className="ruang-card" style={{ padding: 28, textAlign: "center" }}>
+        <div className="ruang-card kn-surface-enter" style={{ padding: 28, textAlign: "center" }}>
           <div
             style={{
               width: 56,
@@ -413,7 +413,7 @@ export default function CheckoutPage() {
               </button>
             </div>
             {couponMsg && (
-              <div role="status" className={`ruang-alert ${couponErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ padding: "8px 12px", fontSize: 12 }}>
+              <div role="status" className={`kn-surface-enter ruang-alert ${couponErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ padding: "8px 12px", fontSize: 12 }}>
                 <span>{couponMsg}</span>
               </div>
             )}

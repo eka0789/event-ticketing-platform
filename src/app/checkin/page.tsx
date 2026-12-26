@@ -166,7 +166,7 @@ export default function CheckinPage() {
                 </span>
               </div>
               <div className="ruang-progress-track" aria-hidden="true">
-                <div className="ruang-progress-fill-accent" style={{ width: `${pct}%` }} />
+                <div className="ruang-progress-fill-accent" style={{ transform: `scaleX(${pct / 100})` }} />
               </div>
               <div className="tabular-nums" style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8, fontSize: 12, color: "#525c54" }}>
                 <span>Menunggu: {stats.valid}</span>
@@ -203,7 +203,7 @@ export default function CheckinPage() {
             </button>
 
             {result && (
-              <div role="status" aria-live="polite" className={`ruang-alert ${ok ? "ruang-alert-success" : "ruang-alert-error"}`}>
+              <div role="status" aria-live="polite" className={`kn-surface-enter ruang-alert ${ok ? "ruang-alert-success" : "ruang-alert-error"}`}>
                 {ok ? <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" /> : <XCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
                 <div>
                   <div style={{ fontWeight: 700 }}>{LABELS[result] ?? result}</div>
@@ -225,7 +225,7 @@ export default function CheckinPage() {
               <h2 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 700 }}>Riwayat Scan Sesi Ini</h2>
               <div style={{ display: "grid", gap: 8 }}>
                 {history.map((item, i) => (
-                  <div key={`${item.time}-${i}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: 8, borderBottom: i === history.length - 1 ? 0 : "1px solid #d8d8ce", fontSize: 12 }}>
+                  <div key={`${item.time}-${i}`} className={i === 0 ? "kn-surface-enter" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: 8, borderBottom: i === history.length - 1 ? 0 : "1px solid #d8d8ce", fontSize: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                       <span className={`ruang-badge ${item.result === "VALID" ? "ruang-badge-success" : item.result === "ALREADY_CHECKED_IN" ? "ruang-badge-warning" : "ruang-badge-danger"}`}>
                         {item.result}

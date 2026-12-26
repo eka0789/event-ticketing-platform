@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, ShoppingBag, X } from "lucide-react";
+import { animatePop } from "@/lib/motion";
+import { RouteMotion } from "@/components/MotionPrimitives";
 
 const CART_KEY = "tiketku_cart";
 
@@ -37,11 +39,60 @@ function isRouteActive(pathname: string, href: string): boolean {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuInput, setMenuInput] = useState<"pointer" | "keyboard">("pointer");
   const [cartCount, setCartCount] = useState(0);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const indicatorRef = useRef<HTMLSpanElement | null>(null);
+  const indicatorReadyRef = useRef(false);
+  const cartBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const prevCartRef = useRef<number>(0);
+
+  const positionNavIndicator = useCallback((instant: boolean) => {
+    const nav = navRef.current;
+    const ind = indicatorRef.current;
+    if (!nav || !ind) return;
+    const activeEl = nav.querySelector<HTMLAnchorElement>('[aria-current="page"]');
+    if (!activeEl) {
+      ind.setAttribute("data-ready", "false");
+      return;
+    }
+    const left = activeEl.offsetLeft + 11;
+    const width = Math.max(0, activeEl.offsetWidth - 22);
+    if (instant) {
+      ind.style.transition = "none";
+      ind.style.transform = `translate3d(${left}px, 0, 0) scaleX(${width})`;
+      ind.setAttribute("data-ready", "true");
+      void ind.offsetWidth;
+      ind.style.transition = "";
+    } else {
+      ind.style.transform = `translate3d(${left}px, 0, 0) scaleX(${width})`;
+      ind.setAttribute("data-ready", "true");
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    positionNavIndicator(!indicatorReadyRef.current);
+    indicatorReadyRef.current = true;
+  }, [pathname, positionNavIndicator]);
 
   useEffect(() => {
-    const syncCart = () => setCartCount(readCartCount());
+    const onResize = () => positionNavIndicator(true);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [positionNavIndicator]);
+
+  useEffect(() => {
+    const syncCart = () => {
+      const next = readCartCount();
+      if (next > prevCartRef.current && prevCartRef.current >= 0) {
+        if (next > 0 && prevCartRef.current !== next) {
+          requestAnimationFrame(() => animatePop(cartBadgeRef.current));
+        }
+      }
+      prevCartRef.current = next;
+      setCartCount(next);
+    };
     const frame = requestAnimationFrame(syncCart);
     window.addEventListener("storage", syncCart);
     window.addEventListener("ruang:cart-updated", syncCart);
@@ -73,7 +124,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ruang<span className="brand-period">/</span>
           </Link>
 
-          <nav className="ruang-shell-nav" aria-label="Navigasi utama">
+          <nav ref={navRef} className="ruang-shell-nav" aria-label="Navigasi utama">
+            <span ref={indicatorRef} className="kn-nav-indicator" aria-hidden="true" data-ready="false" />
             {NAV_ITEMS.map((item) => {
               const active = isRouteActive(pathname, item.href);
               return (
@@ -97,7 +149,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <ShoppingBag size={15} aria-hidden="true" />
               <span className="ruang-hide-xs">Checkout</span>
-              {cartCount > 0 && <span className="ruang-cart-badge">{cartCount}</span>}
+              {cartCount > 0 && (
+                <span ref={cartBadgeRef} className="ruang-cart-badge">
+                  {cartCount}
+                </span>
+              )}
             </Link>
             <Link
               href="/sign-in"
@@ -113,7 +169,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-expanded={menuOpen}
               aria-controls="ruang-mobile-nav"
               aria-label={menuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
-              onClick={() => setMenuOpen((open) => !open)}
+              onClick={(event) => {
+                setMenuInput(event.detail === 0 ? "keyboard" : "pointer");
+                setMenuOpen((open) => !open);
+              }}
             >
               {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
               <span>{menuOpen ? "Tutup" : "Menu"}</span>
@@ -121,50 +180,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {menuOpen && (
-          <nav id="ruang-mobile-nav" className="ruang-mobile-drawer" aria-label="Menu navigasi seluler">
-            <div className="ruang-mobile-drawer-grid">
-              <Link
-                href="/"
-                className="ruang-mobile-link"
-                aria-current={isRouteActive(pathname, "/") ? "page" : undefined}
-                onClick={() => setMenuOpen(false)}
-              >
-                Beranda
-              </Link>
-              {NAV_ITEMS.map((item) => (
+        <div
+          className="kn-disclosure"
+          data-open={menuOpen ? "true" : "false"}
+          data-input={menuInput}
+          aria-hidden={!menuOpen}
+        >
+          <div className="kn-disclosure-inner">
+            <nav id="ruang-mobile-nav" className="ruang-mobile-drawer" aria-label="Menu navigasi seluler">
+              <div className="ruang-mobile-drawer-grid">
                 <Link
-                  key={item.href}
-                  href={item.href}
+                  href="/"
                   className="ruang-mobile-link"
-                  aria-current={isRouteActive(pathname, item.href) ? "page" : undefined}
+                  tabIndex={menuOpen ? undefined : -1}
+                  aria-current={isRouteActive(pathname, "/") ? "page" : undefined}
                   onClick={() => setMenuOpen(false)}
                 >
-                  {item.label}
+                  Beranda
                 </Link>
-              ))}
-              <Link
-                href="/sign-in"
-                className="ruang-mobile-link"
-                aria-current={isRouteActive(pathname, "/sign-in") ? "page" : undefined}
-                onClick={() => setMenuOpen(false)}
-              >
-                Masuk
-              </Link>
-              <Link
-                href="/sign-up"
-                className="ruang-mobile-link"
-                aria-current={isRouteActive(pathname, "/sign-up") ? "page" : undefined}
-                onClick={() => setMenuOpen(false)}
-              >
-                Daftar akun
-              </Link>
-            </div>
-          </nav>
-        )}
+                {NAV_ITEMS.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="ruang-mobile-link"
+                    tabIndex={menuOpen ? undefined : -1}
+                    aria-current={isRouteActive(pathname, item.href) ? "page" : undefined}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+                <Link
+                  href="/sign-in"
+                  className="ruang-mobile-link"
+                  tabIndex={menuOpen ? undefined : -1}
+                  aria-current={isRouteActive(pathname, "/sign-in") ? "page" : undefined}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Masuk
+                </Link>
+                <Link
+                  href="/sign-up"
+                  className="ruang-mobile-link"
+                  tabIndex={menuOpen ? undefined : -1}
+                  aria-current={isRouteActive(pathname, "/sign-up") ? "page" : undefined}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Daftar akun
+                </Link>
+              </div>
+            </nav>
+          </div>
+        </div>
       </header>
 
-      <main className="ruang-shell-main">{children}</main>
+      <main className="ruang-shell-main">
+        <RouteMotion pathname={pathname}>{children}</RouteMotion>
+      </main>
 
       <footer className="footer">
         <div className="wrap footer-inner">

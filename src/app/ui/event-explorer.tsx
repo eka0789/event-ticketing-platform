@@ -1,18 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, CalendarDays, Heart, MapPin, Search } from "lucide-react";
 import { filterEvents, type EventItem } from "@/lib/events";
+import { animatePop, morphRect, staggerDelayMs } from "@/lib/motion";
 
 export function EventExplorer({ categories, events }: { categories: string[]; events: EventItem[] }) {
   const [activeCategory, setActiveCategory] = useState("All events");
   const [saved, setSaved] = useState<string[]>([]);
   const [query, setQuery] = useState("");
 
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLSpanElement | null>(null);
+  const pillReadyRef = useRef(false);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const firstFilterRef = useRef(true);
+
   useEffect(() => {
     function onSearch(event: Event) {
       const custom = event as CustomEvent<string>;
+      captureRects();
       setQuery(custom.detail);
     }
     window.addEventListener("ruang:search", onSearch);
@@ -21,31 +30,113 @@ export function EventExplorer({ categories, events }: { categories: string[]; ev
 
   const visibleEvents = useMemo(() => filterEvents(events, activeCategory, query), [activeCategory, events, query]);
 
-  function toggleSaved(id: string) {
+  const positionPill = useCallback((instant: boolean) => {
+    const track = trackRef.current;
+    const pill = pillRef.current;
+    if (!track || !pill) return;
+    const activeBtn = track.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!activeBtn) return;
+    const totalW = Math.max(track.scrollWidth, track.clientWidth);
+    const left = activeBtn.offsetLeft;
+    const right = Math.max(0, totalW - (left + activeBtn.offsetWidth));
+    const clip = `inset(0 ${right}px 0 ${left}px round 8px)`;
+    pill.style.width = `${totalW}px`;
+    if (instant) {
+      pill.style.transition = "none";
+      pill.style.clipPath = clip;
+      pill.setAttribute("data-ready", "true");
+      track.setAttribute("data-indicator-ready", "true");
+      void pill.offsetWidth;
+      pill.style.transition = "";
+    } else {
+      pill.style.clipPath = clip;
+      pill.setAttribute("data-ready", "true");
+      track.setAttribute("data-indicator-ready", "true");
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    positionPill(!pillReadyRef.current);
+    pillReadyRef.current = true;
+  }, [activeCategory, positionPill]);
+
+  useEffect(() => {
+    const onResize = () => positionPill(true);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [positionPill]);
+
+  function captureRects() {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const next = new Map<string, DOMRect>();
+    grid.querySelectorAll<HTMLElement>("[data-flip-id]").forEach((el) => {
+      const id = el.dataset.flipId;
+      if (id) next.set(id, el.getBoundingClientRect());
+    });
+    prevRectsRef.current = next;
+  }
+
+  useLayoutEffect(() => {
+    if (firstFilterRef.current) {
+      firstFilterRef.current = false;
+      return;
+    }
+    const grid = gridRef.current;
+    if (!grid) return;
+    const prev = prevRectsRef.current;
+    grid.querySelectorAll<HTMLElement>("[data-flip-id]").forEach((el) => {
+      const id = el.dataset.flipId;
+      if (!id) return;
+      const before = prev.get(id);
+      if (before) morphRect(el, before);
+    });
+  }, [visibleEvents]);
+
+  function selectCategory(category: string) {
+    if (category === activeCategory) return;
+    captureRects();
+    setActiveCategory(category);
+  }
+
+  function toggleSaved(id: string, buttonEl: HTMLButtonElement | null) {
+    animatePop(buttonEl);
     setSaved((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   }
 
   return (
     <>
-      <div className="category-list" role="group" aria-label="Filter event berdasarkan kategori">
+      <div
+        ref={trackRef}
+        className="kn-pill-track"
+        role="group"
+        aria-label="Filter event berdasarkan kategori"
+        data-indicator-ready="false"
+      >
+        <span ref={pillRef} className="kn-pill-indicator" aria-hidden="true" data-ready="false" />
         {categories.map((category) => (
           <button
             key={category}
             type="button"
             className={`category-chip ${activeCategory === category ? "active" : ""}`}
             aria-pressed={activeCategory === category}
-            onClick={() => setActiveCategory(category)}
+            onClick={() => selectCategory(category)}
           >
             {category}
           </button>
         ))}
       </div>
 
-      <div className="event-grid" id="event-list">
-        {visibleEvents.map((event) => {
+      <div ref={gridRef} className="event-grid" id="event-list">
+        {visibleEvents.map((event, index) => {
           const isSaved = saved.includes(event.id);
           return (
-            <article className="event-card ruang-reveal" key={event.id}>
+            <article
+              className="event-card kn-stagger-item"
+              data-flip-id={event.id}
+              key={event.id}
+              style={{ ["--stagger-delay" as string]: `${staggerDelayMs(index, visibleEvents.length)}ms` }}
+            >
               <div className={`event-art event-${event.tone}`}>
                 <span className="event-index">NO. {event.id}</span>
                 <span className="event-monogram">{event.image}</span>
@@ -58,7 +149,7 @@ export function EventExplorer({ categories, events }: { categories: string[]; ev
                   className={`save-button ${isSaved ? "saved" : ""}`}
                   aria-label={isSaved ? `Hapus ${event.title} dari daftar simpan` : `Simpan ${event.title}`}
                   aria-pressed={isSaved}
-                  onClick={() => toggleSaved(event.id)}
+                  onClick={(e) => toggleSaved(event.id, e.currentTarget)}
                 >
                   <Heart size={17} fill={isSaved ? "currentColor" : "none"} aria-hidden="true" />
                 </button>
@@ -87,12 +178,13 @@ export function EventExplorer({ categories, events }: { categories: string[]; ev
       </div>
 
       {visibleEvents.length === 0 && (
-        <div className="empty-events">
+        <div className="empty-events kn-surface-enter">
           <strong>Belum ada event yang cocok dengan pencarian ini.</strong>
           <span>Coba reset filter kategori atau hapus kata kunci pencarian.</span>
           <button
             type="button"
             onClick={() => {
+              captureRects();
               setActiveCategory("All events");
               window.dispatchEvent(new CustomEvent("ruang:search", { detail: "" }));
             }}

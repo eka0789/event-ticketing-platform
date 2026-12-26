@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Compass, Ticket } from "lucide-react";
 import { EventExplorer, EventSearchPanel } from "./ui/event-explorer";
+import { HeroTicketStage, ScrollReveal } from "@/components/MotionPrimitives";
 
 const events = [
   { id: "01", title: "The Jakarta Sessions", category: "MUSIC", date: "24 AUG · 19:00", place: "M Bloc Space, Jakarta", price: "Rp 185.000", tone: "sunset", image: "JKT", featured: true },
@@ -52,7 +53,7 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="hero-art" aria-label="Ilustrasi kartu tiket Ruang">
+        <HeroTicketStage className="hero-art" ariaLabel="Ilustrasi kartu tiket Ruang">
           <div className="art-sun" aria-hidden="true" />
           <div className="art-orbit orbit-one" aria-hidden="true" />
           <div className="art-orbit orbit-two" aria-hidden="true" />
@@ -75,7 +76,7 @@ export default function Home() {
           <div className="art-flower flower-one" aria-hidden="true">✳</div>
           <div className="art-flower flower-two" aria-hidden="true">✳</div>
           <div className="art-caption"><span>01 / 04</span><span>JAKARTA · ID</span></div>
-        </div>
+        </HeroTicketStage>
       </section>
 
       <section className="search-section wrap" aria-label="Pencarian event">
@@ -100,7 +101,8 @@ export default function Home() {
         <EventExplorer categories={categories} events={events} />
       </section>
 
-      <section className="editorial wrap" id="how-it-works">
+      <ScrollReveal className="editorial wrap">
+        <div id="how-it-works" style={{ display: "contents" }}>
         <div className="editorial-card">
           <div className="editorial-top">
             <span>THE RUANG WAY / 001</span>
@@ -145,9 +147,11 @@ export default function Home() {
             <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
         </div>
-      </section>
+        </div>
+      </ScrollReveal>
 
-      <section className="organizer wrap" id="organizers">
+      <ScrollReveal className="organizer wrap">
+        <div id="organizers">
         <div className="organizer-line" />
         <p className="eyebrow">UNTUK PENYELENGGARA EVENT</p>
         <div className="organizer-row">
@@ -157,7 +161,8 @@ export default function Home() {
             <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
         </div>
-      </section>
+        </div>
+      </ScrollReveal>
     </>
   );
 }

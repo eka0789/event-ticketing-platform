@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Package } from "lucide-react";
 import { listProducts } from "@/lib/catalog";
 import { idr } from "@/lib/core";
+import { staggerDelayMs } from "@/lib/motion";
 import { ProductBuy } from "@/components/CartClient";
 
 export const dynamic = "force-dynamic";
@@ -42,10 +43,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       </form>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {list.map((p) => {
+        {list.map((p, index) => {
           const outOfStock = p.available <= 0;
           return (
-            <article key={p.id} className="ruang-card ruang-reveal" style={{ display: "flex", flexDirection: "column" }}>
+            <article
+              key={p.id}
+              className="ruang-card kn-stagger-item"
+              style={{ display: "flex", flexDirection: "column", ["--stagger-delay" as string]: `${staggerDelayMs(index, list.length)}ms` }}
+            >
               <div
                 style={{
                   height: 140,
