@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Clock, ShieldCheck, ShoppingBag, Trash2 } from "lucide-react";
@@ -23,6 +23,7 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [user, setUser] = useState<{ name: string; email: string } | null>(null);
   const [checked, setChecked] = useState(false);
+  const idemRef = useRef<{ sig: string; key: string } | null>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => setCart(loadCart()));
@@ -42,6 +43,18 @@ export default function CheckoutPage() {
 
   const subtotal = cart.reduce((s, c) => s + c.price * c.qty, 0);
 
+  function getIdempotencyKey() {
+    const sig = JSON.stringify({
+      email: email.trim().toLowerCase(),
+      coupon: coupon.trim().toUpperCase(),
+      items: cart.map((c) => [c.kind, c.refId, c.qty]),
+    });
+    if (!idemRef.current || idemRef.current.sig !== sig) {
+      idemRef.current = { sig, key: crypto.randomUUID() };
+    }
+    return idemRef.current.key;
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -54,12 +67,13 @@ export default function CheckoutPage() {
           name,
           email,
           couponCode: coupon || undefined,
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: getIdempotencyKey(),
           items: cart.map((c) => ({ kind: c.kind, refId: c.refId, qty: c.qty })),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error?.message ?? data.error ?? "Checkout gagal");
+      idemRef.current = null;
       setOrder(data.order);
       setPayment(data.payment);
       saveCart([]);

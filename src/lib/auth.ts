@@ -16,6 +16,7 @@ export class AuthError extends Error {
 const hashSessionToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DUMMY_PASSWORD_HASH = hashPassword("dummy-password-placeholder");
 
 export function validateCredentials(email: string, name: string, password: string) {
   if (!EMAIL_RE.test(email)) throw new AuthError("Format email tidak valid", 422);
@@ -73,7 +74,7 @@ export function signIn(input: { email: string; password: string }): { user: Sess
     "select id, email, name, password_hash, is_platform_admin from users where email = ?", email,
   );
   // Always run a hash comparison to keep timing similar for unknown emails.
-  const stored = row?.password_hash ?? hashPassword("dummy-password-1");
+  const stored = row?.password_hash ?? DUMMY_PASSWORD_HASH;
   const ok = verifyPassword(input.password ?? "", stored);
   if (!row || !ok) throw new AuthError("Email atau kata sandi salah", 401);
   const session = createSession(db, row.id);

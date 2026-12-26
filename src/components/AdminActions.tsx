@@ -50,30 +50,33 @@ export function RefundActions({ refund }: { refund: Refund }) {
     }
   }
 
+  const provider = refund.provider ?? "manual";
+  const canComplete = refund.status === "approved" || refund.status === "processing";
+
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
       {refund.status === "requested" && (
-        <>
-          <button type="button" disabled={busy} onClick={() => act("approve")} className="ruang-btn ruang-btn-success ruang-btn-sm">
-            Setujui
-          </button>
-          <button type="button" disabled={busy} onClick={() => act("reject")} className="ruang-btn ruang-btn-danger ruang-btn-sm">
-            Tolak
-          </button>
-        </>
+        <button type="button" disabled={busy} onClick={() => act("approve")} className="ruang-btn ruang-btn-success ruang-btn-sm">
+          Setujui
+        </button>
       )}
-      {refund.status === "approved" && refund.provider === "manual" && (
+      {canComplete && provider === "manual" && (
         <button type="button" disabled={busy} onClick={() => act("execute")} className="ruang-btn ruang-btn-primary ruang-btn-sm">
           Catat Refund Manual Selesai
         </button>
       )}
-      {refund.status === "approved" && refund.provider !== "manual" && (
+      {canComplete && provider !== "manual" && (
         <button type="button" disabled={busy} onClick={() => act("mark_succeeded")} className="ruang-btn ruang-btn-primary ruang-btn-sm">
-          Catat Refund {String(refund.provider ?? "").toUpperCase()} Selesai
+          Catat Refund {provider.toUpperCase()} Selesai
         </button>
       )}
-      {refund.status === "approved" && refund.provider !== "manual" && (
-        <span className="ruang-hint">Proses dulu di dashboard {refund.provider}.</span>
+      {(refund.status === "requested" || refund.status === "approved") && (
+        <button type="button" disabled={busy} onClick={() => act("reject")} className="ruang-btn ruang-btn-danger ruang-btn-sm">
+          Tolak
+        </button>
+      )}
+      {canComplete && provider !== "manual" && (
+        <span className="ruang-hint">Proses dulu di dashboard {provider}.</span>
       )}
       {msg && (
         <span role="alert" style={{ fontSize: 12, color: "#991b1b", fontWeight: 600 }}>

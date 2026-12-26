@@ -173,6 +173,20 @@ export default function SupabaseWorkspaceDemo() {
   }, []);
 
   useEffect(() => {
+    const authErr = new URLSearchParams(window.location.search).get("auth_error");
+    if (authErr) {
+      const frame = requestAnimationFrame(() => {
+        setAuthError(
+          authErr === "missing_code"
+            ? "Tautan verifikasi tidak lengkap. Silakan coba masuk kembali."
+            : "Verifikasi autentikasi gagal atau tautan sudah kedaluwarsa."
+        );
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!supabase) return;
     let active = true;
 
@@ -268,6 +282,8 @@ export default function SupabaseWorkspaceDemo() {
           setAuthMessage("Pendaftaran berhasil. Periksa email Anda untuk konfirmasi sebelum masuk.");
         }
       }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Gagal menghubungi layanan Supabase Auth.");
     } finally {
       setAuthLoading(false);
     }
@@ -285,6 +301,8 @@ export default function SupabaseWorkspaceDemo() {
         return;
       }
       setAuthMessage("Anda sudah keluar dari Supabase Auth.");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Gagal keluar dari Supabase Auth.");
     } finally {
       setAuthLoading(false);
     }

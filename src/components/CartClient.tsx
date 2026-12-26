@@ -10,7 +10,8 @@ export type CartLine = { kind: "ticket" | "product"; refId: string; name: string
 const KEY = "tiketku_cart";
 export const loadCart = (): CartLine[] => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    const parsed = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -23,7 +24,7 @@ export const saveCart = (c: CartLine[]) => {
 };
 export function addToCart(line: CartLine) {
   const cart = loadCart();
-  const ex = cart.find((c) => c.refId === line.refId);
+  const ex = cart.find((c) => c.kind === line.kind && c.refId === line.refId);
   if (ex) ex.qty = Math.min(10, ex.qty + line.qty);
   else cart.push(line);
   saveCart(cart);

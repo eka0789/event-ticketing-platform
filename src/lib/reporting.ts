@@ -1,6 +1,6 @@
 import type { AppDb } from "./db";
 import { getDb } from "./db";
-import { rowToOrder, type OrderRow, type OrderView } from "./commerce";
+import { allocateOrderByOrg, rowToOrder, type OrderRow, type OrderView } from "./commerce";
 
 type LedgerSum = { kind: string; total: number | null };
 
@@ -35,8 +35,25 @@ export function settlementLines(db: AppDb, orgId: string): SettlementLine[] {
   ).map((r) => ({ orderId: r.order_id, sales: Number(r.sales), platformFees: Number(r.fees), refunds: Number(r.refunds), feeReturns: Number(r.fee_returns), net: Number(r.sales) - Number(r.fees) - Number(r.refunds) + Number(r.fee_returns), createdAt: r.created_at }));
 }
 
+/** Orders scoped to one organization: filters line items and allocates subtotal, discount,
+ *  fee and total so cross-tenant order data never leaks between organizers. */
 export function orgOrders(db: AppDb, orgId: string): OrderView[] {
-  return db.all<OrderRow>("select distinct o.* from orders o join order_items i on i.order_id = o.id where i.org_id = ? order by o.created_at desc", orgId).map((r) => rowToOrder(db, r));
+  return db
+    .all<OrderRow>("select distinct o.* from orders o join order_items i on i.order_id = o.id where i.org_id = ? order by o.created_at desc", orgId)
+    .map((r) => {
+      const full = rowToOrder(db, r);
+      const split = allocateOrderByOrg(full.items, full.discount, full.platformFee).find((s) => s.orgId === orgId);
+      const orgItems = full.items.filter((i) => i.orgId === orgId);
+      if (!split) return { ...full, items: orgItems };
+      return {
+        ...full,
+        subtotal: split.subtotal,
+        discount: split.discount,
+        platformFee: split.fee,
+        total: split.net + split.fee,
+        items: orgItems,
+      };
+    });
 }
 
 export type PlatformSummary = {

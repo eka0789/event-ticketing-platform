@@ -32,6 +32,7 @@ export default function TicketsPage() {
   const [loading, setLoading] = useState(true);
   const [needLogin, setNeedLogin] = useState(false);
   const [msg, setMsg] = useState("");
+  const [msgErr, setMsgErr] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -66,16 +67,24 @@ export default function TicketsPage() {
   async function requestRefund(orderId: string) {
     if (!window.confirm("Ajukan refund penuh untuk order ini? Tiket akan diblokir selama refund diproses.")) return;
     setMsg("");
-    const res = await fetch("/api/refunds", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId, reason: "Diminta pembeli" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) setMsg(data.error?.message ?? "Refund gagal diajukan");
-    else {
-      setMsg("Permintaan refund terkirim dan menunggu review admin.");
-      setTick((t) => t + 1);
+    setMsgErr(false);
+    try {
+      const res = await fetch("/api/refunds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, reason: "Diminta pembeli" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsgErr(true);
+        setMsg(data.error?.message ?? "Refund gagal diajukan");
+      } else {
+        setMsg("Permintaan refund terkirim dan menunggu review admin.");
+        setTick((t) => t + 1);
+      }
+    } catch {
+      setMsgErr(true);
+      setMsg("Gagal menghubungi server. Coba lagi.");
     }
   }
 
@@ -98,7 +107,7 @@ export default function TicketsPage() {
       </header>
 
       {msg && (
-        <div role="status" className="ruang-alert ruang-alert-success" style={{ marginBottom: 20 }}>
+        <div role={msgErr ? "alert" : "status"} className={`ruang-alert ${msgErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ marginBottom: 20 }}>
           <span>{msg}</span>
         </div>
       )}
@@ -177,7 +186,8 @@ export default function TicketsPage() {
           </p>
           <div style={{ display: "grid", gap: 10 }}>
             {orders.map((o) => {
-              const ref = refunds.find((r) => r.orderId === o.id);
+              const latestRef = refunds.find((r) => r.orderId === o.id);
+              const activeRef = refunds.find((r) => r.orderId === o.id && !["rejected", "failed"].includes(r.status));
               return (
                 <div
                   key={o.id}
@@ -199,9 +209,9 @@ export default function TicketsPage() {
                     <span className={`ruang-badge ${o.status === "paid" ? "ruang-badge-success" : "ruang-badge-neutral"}`}>
                       {o.status}
                     </span>
-                    {ref && <span className="ruang-badge ruang-badge-warning">refund: {ref.status}</span>}
+                    {latestRef && <span className="ruang-badge ruang-badge-warning">refund: {latestRef.status}</span>}
                   </div>
-                  {o.status === "paid" && !ref && o.total > 0 && (
+                  {o.status === "paid" && !activeRef && o.total > 0 && (
                     <button
                       type="button"
                       onClick={() => requestRefund(o.id)}

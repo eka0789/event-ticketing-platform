@@ -15,5 +15,5 @@ export async function GET() {
     user: { ...user, role: platformAdmin ? "platform_admin" : "customer" },
     memberships: getMemberships(db, user.id),
     checkinEvents: checkinEventsFor(db, user.id),
-  });
+  }, { headers: { "Cache-Control": "no-store, private" } });
 }

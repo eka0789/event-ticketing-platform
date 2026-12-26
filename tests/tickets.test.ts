@@ -51,7 +51,7 @@ describe("ticket issuance and wallet privacy", () => {
     // Orders do not leak another customer's tickets
     const otherOrder = await checkout({ userId: customer().id, name: "Other", email: "other@example.com", idempotencyKey: idem(), items: [{ kind: "ticket", refId: "bdn-reg", qty: 1 }] });
     settlePaid(getDb(), otherOrder.order.id, { provider: "manual", providerRef: `TRF2-${otherOrder.order.id}`, amount: otherOrder.order.total });
-    expect(ticketsForOrder(order.id).some((t) => t.eventId === eventIdFor("bali-digital-nomad"))).toBe(false);
+    expect(ticketsForOrder(order.id).some((t) => t.eventId === eventIdFor("bali-digital-nomad-meetup"))).toBe(false);
   });
 
   it("issues tickets for each ticket type and product-only orders issue none", async () => {

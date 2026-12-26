@@ -27,7 +27,11 @@ export async function POST(req: Request) {
       if (row.status !== "awaiting_payment") throw new CheckoutError(`Order berstatus ${row.status}, tidak menunggu pembayaran`);
       const pay = latestPayment(db, parsed.data.orderId);
       if (!pay || pay.provider !== "manual") throw new CheckoutError("Simulasi hanya tersedia untuk pembayaran manual");
-      return settlePaid(db, parsed.data.orderId, { provider: "manual", providerRef: pay.providerRef, amount: pay.amount, actorUserId: user.id, actorRole: "customer_demo" }).order;
+      const settled = settlePaid(db, parsed.data.orderId, { provider: "manual", providerRef: pay.providerRef, amount: pay.amount, actorUserId: user.id, actorRole: "customer_demo" });
+      if (settled.outcome === "late_paid") {
+        throw new CheckoutError("Batas waktu pembayaran order telah lewat; dana dicatat sebagai late_paid untuk rekonsiliasi", 409);
+      }
+      return settled.order;
     });
     return NextResponse.json({ order: { ...getOrder(db, order.id)!, tickets: ticketsForOrder(order.id) } });
   } catch (err) {

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowUpRight, CalendarDays, Download, Percent, Ticket, TrendingUp, Users, Wallet } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { getDb } from "@/lib/db";
-import { getMemberships, isPlatformAdmin } from "@/lib/rbac";
+import { getMemberships, hasOrgPerm, isOrgOwnerOrAdmin, isPlatformAdmin } from "@/lib/rbac";
 import { idr } from "@/lib/core";
 import { listOrgEvents, listOrgProducts } from "@/lib/catalog";
 import { listOrgMembers } from "@/lib/orgs";
@@ -19,12 +19,12 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
   const admin = isPlatformAdmin(db, user.id);
   const memberships = getMemberships(db, user.id);
   const { org: requestedOrg } = await searchParams;
-  let orgId = memberships[0]?.orgId;
-
-  if (admin) {
-    const all = db.all<{ id: string }>("select id from organizations order by name");
-    if (requestedOrg && all.some((o) => o.id === requestedOrg)) orgId = requestedOrg;
-    else if (!orgId) orgId = all[0]?.id;
+  const availableOrgs = admin
+    ? db.all<{ id: string; name: string }>("select id, name from organizations order by name")
+    : memberships.map((m) => ({ id: m.orgId, name: m.orgName }));
+  let orgId = availableOrgs[0]?.id;
+  if (requestedOrg && availableOrgs.some((o) => o.id === requestedOrg)) {
+    orgId = requestedOrg;
   }
 
   if (!orgId) {
@@ -49,15 +49,22 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
     "select id, name, slug, fee_bps, status from organizations where id = ?",
     orgId
   )!;
-  const finance = orgFinance(db, orgId);
-  const events = listOrgEvents(orgId, db);
-  const products = listOrgProducts(orgId, db);
-  const orders = orgOrders(db, orgId);
-  const lines = settlementLines(db, orgId);
-  const members = listOrgMembers(db, orgId);
-  const allOrgs = admin ? db.all<{ id: string; name: string }>("select id, name from organizations order by name") : [];
+  const canFinance = admin || hasOrgPerm(db, user.id, orgId, "finance.read");
+  const canOrders = admin || hasOrgPerm(db, user.id, orgId, "reports.read") || hasOrgPerm(db, user.id, orgId, "attendees.read");
+  const canAttendees = admin || hasOrgPerm(db, user.id, orgId, "attendees.read");
+  const canTeam = admin || isOrgOwnerOrAdmin(db, user.id, orgId) || hasOrgPerm(db, user.id, orgId, "team.manage");
+  const canEvents = admin || hasOrgPerm(db, user.id, orgId, "events.manage");
+  const canCheckin = admin || hasOrgPerm(db, user.id, orgId, "checkin.validate");
+  const hasAnyDashboardSection = canFinance || canOrders || canTeam || canEvents;
 
-  const cards = [
+  const finance = canFinance ? orgFinance(db, orgId) : null;
+  const events = canEvents || canOrders || canFinance ? listOrgEvents(orgId, db) : [];
+  const products = canEvents || canFinance ? listOrgProducts(orgId, db) : [];
+  const orders = canOrders ? orgOrders(db, orgId) : [];
+  const lines = canFinance ? settlementLines(db, orgId) : [];
+  const members = canTeam ? listOrgMembers(db, orgId) : [];
+
+  const cards = finance ? [
     { icon: <TrendingUp size={18} aria-hidden="true" />, label: "Penjualan kotor (ledger)", value: idr(finance.grossSales), featured: false },
     { icon: <Percent size={18} aria-hidden="true" />, label: "Biaya platform", value: idr(finance.platformFees), featured: false },
     {
@@ -67,7 +74,7 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
       featured: false,
     },
     { icon: <Ticket size={18} aria-hidden="true" />, label: "Hak bersih organizer", value: idr(finance.net), featured: true },
-  ];
+  ] : [];
   const exportQuery = `orgId=${encodeURIComponent(orgId)}`;
 
   return (
@@ -82,42 +89,68 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
           </div>
           <h1 className="ruang-title">{org.name}</h1>
           <p className="ruang-subtitle tabular-nums">
-            Komisi platform {org.fee_bps / 100}% · {finance.paidOrders} order lunas · {events.length} event · {products.length} produk
+            Komisi platform {org.fee_bps / 100}%
+            {finance ? ` · ${finance.paidOrders} order lunas` : ""}
+            {events.length > 0 ? ` · ${events.length} event` : ""}
+            {products.length > 0 ? ` · ${products.length} produk` : ""}
           </p>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <Link href={`/api/organizer/export?${exportQuery}&type=orders`} className="ruang-btn ruang-btn-outline ruang-btn-sm">
-            <Download size={14} aria-hidden="true" /> Order CSV
-          </Link>
-          <Link href={`/api/organizer/export?${exportQuery}&type=attendees`} className="ruang-btn ruang-btn-outline ruang-btn-sm">
-            <Download size={14} aria-hidden="true" /> Peserta CSV
-          </Link>
-          <Link href={`/api/organizer/export?${exportQuery}&type=settlement`} className="ruang-btn ruang-btn-outline ruang-btn-sm">
-            <Download size={14} aria-hidden="true" /> Settlement CSV
-          </Link>
+          {canOrders && (
+            <Link href={`/api/organizer/export?${exportQuery}&type=orders`} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              <Download size={14} aria-hidden="true" /> Order CSV
+            </Link>
+          )}
+          {canAttendees && (
+            <Link href={`/api/organizer/export?${exportQuery}&type=attendees`} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              <Download size={14} aria-hidden="true" /> Peserta CSV
+            </Link>
+          )}
+          {canFinance && (
+            <Link href={`/api/organizer/export?${exportQuery}&type=settlement`} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              <Download size={14} aria-hidden="true" /> Settlement CSV
+            </Link>
+          )}
         </div>
       </header>
 
-      {allOrgs.length > 0 && (
+      {availableOrgs.length > 1 && (
         <form className="ruang-card" style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: 14, marginBottom: 20 }}>
           <label htmlFor="org-switcher" style={{ fontSize: 13, fontWeight: 600 }}>Lihat organisasi:</label>
           <select id="org-switcher" name="org" defaultValue={orgId} className="ruang-select" style={{ maxWidth: 320 }}>
-            {allOrgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            {availableOrgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
           <button type="submit" className="ruang-btn ruang-btn-primary ruang-btn-sm">Tampilkan</button>
         </form>
       )}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {cards.map((c) => (
-          <div key={c.label} className={c.featured ? "ruang-kpi-featured ruang-reveal" : "ruang-kpi ruang-reveal"}>
-            <span className="ruang-kpi-icon">{c.icon}</span>
-            <p className="ruang-kpi-value">{c.value}</p>
-            <p className="ruang-kpi-label">{c.label}</p>
-          </div>
-        ))}
-      </div>
+      {!hasAnyDashboardSection && (
+        <div className="ruang-card" style={{ padding: 24, marginBottom: 20 }}>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Akses terbatas ke operasional check-in</h2>
+          <p className="ruang-hint" style={{ margin: "8px 0 0", fontSize: 13 }}>
+            Akun Anda tidak memiliki izin keuangan, laporan, tim, atau pengelolaan event untuk organisasi ini.
+          </p>
+          {canCheckin && (
+            <Link href="/checkin" className="ruang-btn ruang-btn-primary ruang-btn-sm" style={{ marginTop: 14 }}>
+              Buka halaman Check-in
+            </Link>
+          )}
+        </div>
+      )}
 
+      {cards.length > 0 && (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {cards.map((c) => (
+            <div key={c.label} className={c.featured ? "ruang-kpi-featured ruang-reveal" : "ruang-kpi ruang-reveal"}>
+              <span className="ruang-kpi-icon">{c.icon}</span>
+              <p className="ruang-kpi-value">{c.value}</p>
+              <p className="ruang-kpi-label">{c.label}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(canEvents || canOrders || canFinance) && (
       <div className="grid lg:grid-cols-2 gap-5 mt-6">
         <section className="ruang-card">
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
@@ -126,7 +159,7 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
           </h2>
           {!events.length && (
             <p style={{ margin: "12px 0 0", fontSize: 13, color: "#525c54" }}>
-              Belum ada event. Gunakan formulir Buat Event Baru di bawah untuk menerbitkan event pertama Anda.
+              Belum ada event.{canEvents ? " Gunakan formulir Buat Event Baru di bawah untuk menerbitkan event pertama Anda." : ""}
             </p>
           )}
           <div style={{ marginTop: 14, display: "grid", gap: 12 }}>
@@ -164,6 +197,7 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
           </div>
         </section>
 
+        {canOrders && (
         <section className="ruang-card">
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
             <TrendingUp size={18} style={{ color: "#3d5412" }} aria-hidden="true" />
@@ -178,7 +212,7 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
                   <tr>
                     <th>Order</th>
                     <th>Pembeli</th>
-                    <th style={{ textAlign: "right" }}>Total</th>
+                    <th style={{ textAlign: "right" }}>Total (org)</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -196,9 +230,13 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
             </div>
           )}
         </section>
+        )}
       </div>
+      )}
 
+      {(canFinance || canTeam) && (
       <div className="grid lg:grid-cols-2 gap-5 mt-5">
+        {canFinance && finance && (
         <section className="ruang-card">
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Rekonsiliasi Settlement</h2>
           <p className="ruang-hint" style={{ margin: "6px 0 12px" }}>
@@ -242,7 +280,9 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
             </div>
           )}
         </section>
+        )}
 
+        {canTeam && (
         <section className="ruang-card">
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
             <Users size={18} style={{ color: "#3d5412" }} aria-hidden="true" />
@@ -265,9 +305,18 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
             ))}
           </div>
         </section>
+        )}
       </div>
+      )}
 
-      <OrganizerConsole orgId={orgId} events={events.map((e) => ({ id: e.id, title: e.title }))} />
+      {(canEvents || canTeam) && (
+        <OrganizerConsole
+          orgId={orgId}
+          events={events.map((e) => ({ id: e.id, title: e.title }))}
+          canEvents={canEvents}
+          canTeam={canTeam}
+        />
+      )}
     </div>
   );
 }

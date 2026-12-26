@@ -163,6 +163,10 @@ describe("hold expiry, cancellation and payment failures release stock", () => {
     expect(cancelled.status).toBe("cancelled");
     expect(remaining("bdn-reg").reserved).toBe(reserved - 2);
     expect(cancelUnpaidOrder(db, order.order.id, user.id).status).toBe("cancelled");
+
+    const paid = await checkout({ userId: user.id, name: "Paid", email: user.email, idempotencyKey: idem(), items: [{ kind: "ticket", refId: "bdn-reg", qty: 1 }] });
+    db.run("update orders set status = 'paid' where id = ?", paid.order.id);
+    expect(() => cancelUnpaidOrder(db, paid.order.id, user.id)).toThrow(/belum dibayar/);
   });
 
   it("releases reservations and fails the order when the payment provider cannot start", async () => {

@@ -20,36 +20,39 @@ export async function GET() {
       eventsRes.error ?? ticketTypesCountRes.error ?? productsCountRes.error;
 
     if (firstError) {
+      console.error("[supabase/health] query error:", firstError.message);
       return NextResponse.json(
         {
           connected: false,
-          error: firstError.message,
+          error: "Layanan database Supabase tidak tersedia.",
           checkedAt: new Date().toISOString(),
         },
-        { status: 503 }
+        { status: 503, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    return NextResponse.json({
-      connected: true,
-      events: eventsRes.data ?? [],
-      counts: {
-        events: eventsRes.count ?? 0,
-        ticketTypes: ticketTypesCountRes.count ?? 0,
-        products: productsCountRes.count ?? 0,
+    return NextResponse.json(
+      {
+        connected: true,
+        events: eventsRes.data ?? [],
+        counts: {
+          events: eventsRes.count ?? 0,
+          ticketTypes: ticketTypesCountRes.count ?? 0,
+          products: productsCountRes.count ?? 0,
+        },
+        checkedAt: new Date().toISOString(),
       },
-      checkedAt: new Date().toISOString(),
-    });
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Gagal terhubung ke Supabase.";
+    console.error("[supabase/health] unexpected error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json(
       {
         connected: false,
-        error: message,
+        error: "Layanan database Supabase tidak tersedia.",
         checkedAt: new Date().toISOString(),
       },
-      { status: 503 }
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

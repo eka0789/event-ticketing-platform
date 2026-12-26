@@ -4,7 +4,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { PERMISSIONS } from "@/lib/permissions";
 
-export function OrganizerConsole({ orgId }: { orgId: string; events: { id: string; title: string }[] }) {
+export function OrganizerConsole({
+  orgId,
+  canEvents = true,
+  canTeam = true,
+}: {
+  orgId: string;
+  events: { id: string; title: string }[];
+  canEvents?: boolean;
+  canTeam?: boolean;
+}) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Komunitas");
@@ -91,6 +100,7 @@ export function OrganizerConsole({ orgId }: { orgId: string; events: { id: strin
 
   return (
     <div className="grid lg:grid-cols-2 gap-5 mt-5">
+      {canEvents && (
       <form onSubmit={createEvent} className="ruang-card" style={{ display: "grid", gap: 14 }}>
         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Buat Event Baru</h2>
         <label className="ruang-label">
@@ -147,7 +157,9 @@ export function OrganizerConsole({ orgId }: { orgId: string; events: { id: strin
           </button>
         </div>
       </form>
+      )}
 
+      {canTeam && (
       <form onSubmit={saveStaff} className="ruang-card" style={{ display: "grid", gap: 14, alignContent: "start" }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Tambah / Ubah Staff</h2>
@@ -186,6 +198,7 @@ export function OrganizerConsole({ orgId }: { orgId: string; events: { id: strin
           </button>
         </div>
       </form>
+      )}
     </div>
   );
 }

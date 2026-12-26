@@ -21,7 +21,8 @@ export async function POST(req: Request) {
   if (!parsed.success) return apiError(422, "INVALID_INPUT", "Order tidak valid");
   try {
     const order = confirmManualPayment(parsed.data.orderId, user.id);
-    return NextResponse.json({ order: { ...order, tickets: ticketsForOrder(order.id) } });
+    const ticketCount = ticketsForOrder(order.id).length;
+    return NextResponse.json({ order: { ...order, ticketCount } });
   } catch (err) {
     if (err instanceof CheckoutError) return apiError(err.status, "PAYMENT_CONFIRM_FAILED", err.message);
     return apiError(500, "SERVER_ERROR", "Konfirmasi pembayaran gagal");

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 
+const SHOW_DEMO_ACCOUNTS = process.env.NODE_ENV !== "production";
+
 const DEMO_ACCOUNTS = [
   { role: "Admin", email: "admin@ruang.local", pass: "Admin#2026" },
   { role: "Owner", email: "owner@ruang.local", pass: "Owner#2026" },
@@ -97,6 +99,7 @@ export default function SignInPage() {
         </p>
       </form>
 
+      {SHOW_DEMO_ACCOUNTS && (
       <div className="ruang-card" style={{ marginTop: 16, padding: 16, background: "#f2f1e8" }}>
         <p style={{ margin: "0 0 10px", fontSize: 12, fontWeight: 700, color: "#1d2925" }}>
           Akun demo lokal (khusus pengembangan)
@@ -110,6 +113,7 @@ export default function SignInPage() {
           ))}
         </div>
       </div>
+      )}
     </div>
   );
 }

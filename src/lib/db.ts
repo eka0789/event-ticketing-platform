@@ -72,7 +72,10 @@ export function createDb(location = ":memory:", opts: { seed?: boolean } = {}): 
   const raw = new DatabaseSync(location);
   const db = new AppDb(raw);
   db.exec("PRAGMA foreign_keys = ON;");
-  if (location !== ":memory:") db.exec("PRAGMA journal_mode = WAL;");
+  if (location !== ":memory:") {
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA busy_timeout = 5000;");
+  }
   db.exec(SCHEMA_SQL);
   if (opts.seed !== false) seedDatabase(db);
   return db;

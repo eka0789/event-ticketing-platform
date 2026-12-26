@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import type { AppDb } from "./db";
 import { getDb, nowIso } from "./db";
-import { CheckoutError, expireStaleOrders, getOrder, latestPayment, settlePaid, type OrderView } from "./commerce";
+import { CheckoutError, expireStaleOrders, getOrder, latestPayment, releaseCouponRedemption, settlePaid, type OrderView } from "./commerce";
 import { verifyMidtrans } from "./core";
 import { audit, enqueueOutbox, isPlatformAdmin } from "./rbac";
 
@@ -31,7 +31,7 @@ function safeEqual(a: string, b: string): boolean {
 
 function expireOrFailOrder(db: AppDb, orderId: string, target: "expired" | "failed", reason: string, now: string): string {
   return db.tx(() => {
-    const order = db.get<{ id: string; status: string }>("select id, status from orders where id = ?", orderId);
+    const order = db.get<{ id: string; status: string; coupon_code: string | null }>("select id, status, coupon_code from orders where id = ?", orderId);
     if (!order) return "order_not_found";
     if (order.status !== "awaiting_payment" && order.status !== "pending") return `ignored_status_${order.status}`;
     const held = db.all<{ id: string; kind: "ticket" | "product"; ref_id: string; qty: number }>("select id, kind, ref_id, qty from reservations where order_id = ? and status = 'held'", orderId);
@@ -40,6 +40,7 @@ function expireOrFailOrder(db: AppDb, orderId: string, target: "expired" | "fail
       else db.run("update products set reserved = reserved - ? where id = ?", r.qty, r.ref_id);
       db.run("update reservations set status = 'released' where id = ?", r.id);
     }
+    releaseCouponRedemption(db, order.coupon_code);
     db.run("update payments set status = ?, updated_at = ? where order_id = ? and status = 'pending'", target === "expired" ? "expired" : "failed", now, orderId);
     db.run("update orders set status = ?, updated_at = ? where id = ?", target, now, orderId);
     db.run("insert into order_status_history (id, order_id, from_status, to_status, actor_user_id, actor_role, reason, created_at) values (?, ?, ?, ?, null, 'system', ?, ?)", randomUUID(), orderId, order.status, target, reason, now);
@@ -58,6 +59,9 @@ function existingWebhook(db: AppDb, provider: string, eventId: string) {
 
 /** Midtrans HTTP notification: SHA512 signature over order_id + status_code + gross_amount + server key. */
 export function processMidtransWebhook(payload: Record<string, unknown>, opts: { db?: AppDb; now?: string } = {}): WebhookOutcome {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { httpStatus: 400, outcome: "bad_payload", error: "Payload tidak valid" };
+  }
   const db = opts.db ?? getDb();
   const now = opts.now ?? nowIso();
   const serverKey = process.env.MIDTRANS_SERVER_KEY ?? "";
@@ -120,7 +124,11 @@ export function processXenditWebhook(rawBody: string, headers: { callbackToken?:
 
   let payload: Record<string, unknown>;
   try {
-    payload = JSON.parse(rawBody) as Record<string, unknown>;
+    const parsed = JSON.parse(rawBody) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { httpStatus: 400, outcome: "bad_payload", error: "Payload tidak valid" };
+    }
+    payload = parsed as Record<string, unknown>;
   } catch {
     return { httpStatus: 400, outcome: "bad_payload", error: "Body bukan JSON" };
   }
@@ -130,6 +138,7 @@ export function processXenditWebhook(rawBody: string, headers: { callbackToken?:
   if (!orderId || !invoiceId) return { httpStatus: 400, outcome: "bad_payload", error: "Payload tidak lengkap" };
   const eventId = `${invoiceId}:${status}`;
   const amount = parseProviderAmount(payload.paid_amount ?? payload.amount);
+  const currency = String(payload.currency ?? "IDR").toUpperCase();
 
   return db.tx(() => {
     const prev = existingWebhook(db, "xendit", eventId);
@@ -139,7 +148,7 @@ export function processXenditWebhook(rawBody: string, headers: { callbackToken?:
       if (amount === null) outcome = "invalid_amount";
       else {
         try {
-          outcome = settlePaid(db, orderId, { provider: "xendit", providerRef: invoiceId, amount, currency: "IDR", actorRole: "system", now }).outcome;
+          outcome = settlePaid(db, orderId, { provider: "xendit", providerRef: invoiceId, amount, currency, actorRole: "system", now }).outcome;
         } catch (err) {
           outcome = err instanceof CheckoutError ? `rejected: ${err.message}` : "error";
         }
@@ -172,6 +181,9 @@ export function confirmManualPayment(orderId: string, adminUserId: string, opts:
     if (order.status !== "awaiting_payment") throw new CheckoutError(`Order berstatus ${order.status}, tidak bisa dikonfirmasi manual`);
     if (order.total <= 0) throw new CheckoutError("Order gratis tidak memerlukan konfirmasi manual");
     const res = settlePaid(db, orderId, { provider: "manual", providerRef: pay.providerRef, amount: order.total, currency: order.currency, actorUserId: adminUserId, actorRole: "platform_admin", now });
+    if (res.outcome === "late_paid") {
+      throw new CheckoutError("Batas waktu pembayaran order telah lewat; dana dicatat sebagai late_paid untuk rekonsiliasi manual", 409);
+    }
     audit(db, { actorUserId: adminUserId, actorRole: "platform_admin", action: "payment.manual_confirmed", targetType: "order", targetId: orderId, meta: { amount: order.total } });
     return res.order;
   });

@@ -97,6 +97,11 @@ export function allocateOrderByOrg(items: { orgId: string; lineTotal: number }[]
   return orgIds.map((orgId, i) => ({ orgId, subtotal: weights[i], discount: discounts[i], net: nets[i], fee: fees[i] }));
 }
 
+export function releaseCouponRedemption(db: AppDb, couponCode: string | null | undefined): void {
+  if (!couponCode) return;
+  db.run("update coupons set redemptions = max(0, redemptions - 1) where code = ?", couponCode);
+}
+
 /** Release every still-held reservation of an order and mark it released. Idempotent. */
 export function releaseHeldReservations(db: AppDb, orderId: string, reason = "expired"): void {
   const held = db.all<{ id: string; kind: "ticket" | "product"; ref_id: string; qty: number }>("select id, kind, ref_id, qty from reservations where order_id = ? and status = 'held'", orderId);
@@ -114,6 +119,7 @@ export function expireStaleOrders(db: AppDb, now = nowIso()): number {
   const stale = db.all<OrderRow>("select * from orders where status in ('pending','awaiting_payment') and expires_at is not null and expires_at <= ?", now);
   for (const o of stale) {
     releaseHeldReservations(db, o.id);
+    releaseCouponRedemption(db, o.coupon_code);
     db.run("update payments set status = 'expired', updated_at = ? where order_id = ? and status = 'pending'", now, o.id);
     db.run("update orders set status = 'expired', updated_at = ? where id = ?", now, o.id);
     recordStatus(db, o.id, o.status, "expired", { actorRole: "system", reason: "Reservasi kedaluwarsa", createdAt: now });
@@ -130,6 +136,7 @@ export function cancelUnpaidOrder(db: AppDb, orderId: string, actorUserId: strin
     if (o.status === "cancelled" || o.status === "expired") return rowToOrder(db, o);
     if (o.status !== "awaiting_payment" && o.status !== "pending") throw new CheckoutError("Hanya order yang belum dibayar yang bisa dibatalkan");
     releaseHeldReservations(db, orderId, "cancelled");
+    releaseCouponRedemption(db, o.coupon_code);
     db.run("update payments set status = 'expired', updated_at = ? where order_id = ? and status = 'pending'", nowIso(), orderId);
     db.run("update orders set status = 'cancelled', updated_at = ? where id = ?", nowIso(), orderId);
     recordStatus(db, orderId, o.status, "cancelled", { actorUserId, actorRole: "customer", reason: "Dibatalkan pembeli" });
@@ -176,17 +183,25 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
     const priced: Priced[] = [];
     for (const line of merged.values()) {
       if (line.kind === "ticket") {
-        const tt = db.get<{ id: string; event_id: string; org_id: string; name: string; price: number; quota: number; sold: number; reserved: number; event_title: string; event_status: string }>(
-          `select t.id, t.event_id, e.org_id, t.name, t.price, t.quota, t.sold, t.reserved, e.title as event_title, e.status as event_status
-             from ticket_types t join events e on e.id = t.event_id where t.id = ?`, line.refId,
+        const tt = db.get<{ id: string; event_id: string; org_id: string; org_status: string; name: string; price: number; quota: number; sold: number; reserved: number; event_title: string; event_status: string }>(
+          `select t.id, t.event_id, e.org_id, o.status as org_status, t.name, t.price, t.quota, t.sold, t.reserved, e.title as event_title, e.status as event_status
+             from ticket_types t
+             join events e on e.id = t.event_id
+             join organizations o on o.id = e.org_id
+            where t.id = ?`, line.refId,
         );
-        if (!tt || tt.event_status !== "published") throw new CheckoutError(`Tiket tidak ditemukan: ${line.refId}`);
+        if (!tt || tt.event_status !== "published" || tt.org_status !== "active") throw new CheckoutError(`Tiket tidak ditemukan: ${line.refId}`);
         const remaining = tt.quota - tt.sold - tt.reserved;
         if (line.qty > remaining) throw new CheckoutError(`Tiket ${tt.event_title} - ${tt.name} tersisa ${Math.max(0, remaining)}`);
         priced.push({ kind: "ticket", refId: tt.id, orgId: tt.org_id, eventId: tt.event_id, name: `${tt.event_title} - ${tt.name}`, price: tt.price, qty: line.qty });
       } else {
-        const p = db.get<{ id: string; org_id: string; name: string; price: number; stock: number; reserved: number; active: number }>("select id, org_id, name, price, stock, reserved, active from products where id = ?", line.refId);
-        if (!p || p.active !== 1) throw new CheckoutError(`Produk tidak ditemukan: ${line.refId}`);
+        const p = db.get<{ id: string; org_id: string; org_status: string; name: string; price: number; stock: number; reserved: number; active: number }>(
+          `select p.id, p.org_id, o.status as org_status, p.name, p.price, p.stock, p.reserved, p.active
+             from products p
+             join organizations o on o.id = p.org_id
+            where p.id = ?`, line.refId,
+        );
+        if (!p || p.active !== 1 || p.org_status !== "active") throw new CheckoutError(`Produk tidak ditemukan: ${line.refId}`);
         const available = p.stock - p.reserved;
         if (line.qty > available) throw new CheckoutError(`Stok ${p.name} tersisa ${Math.max(0, available)}`);
         priced.push({ kind: "product", refId: p.id, orgId: p.org_id, eventId: null, name: p.name, price: p.price, qty: line.qty });
@@ -272,6 +287,7 @@ async function ensurePaymentIntent(db: AppDb, orderId: string, provisional: Paym
       const cur = db.get<OrderRow>("select * from orders where id = ?", orderId);
       if (!cur || cur.status !== "awaiting_payment") return;
       releaseHeldReservations(db, orderId, "provider_failed");
+      releaseCouponRedemption(db, cur.coupon_code);
       db.run("update payments set status = 'failed', updated_at = ? where order_id = ? and status = 'pending'", nowIso(), orderId);
       db.run("update orders set status = 'failed', updated_at = ? where id = ?", nowIso(), orderId);
       recordStatus(db, orderId, cur.status, "failed", { actorRole: "system", reason: `Gagal membuat pembayaran: ${message}` });

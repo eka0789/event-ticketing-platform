@@ -50,7 +50,13 @@ export class Inventory {
     this.holds.set(id, { key, qty, expires: now + ttlMs });
     return id;
   }
-  commit(holdId: string) { const h = this.holds.get(holdId); if (!h) throw new Error("Reservasi kedaluwarsa"); this.holds.delete(holdId); this.sold.set(h.key, (this.sold.get(h.key) ?? 0) + h.qty); }
+  commit(holdId: string, now = Date.now()) {
+    this.sweep(now);
+    const h = this.holds.get(holdId);
+    if (!h) throw new Error("Reservasi kedaluwarsa");
+    this.holds.delete(holdId);
+    this.sold.set(h.key, (this.sold.get(h.key) ?? 0) + h.qty);
+  }
   release(holdId: string) { this.holds.delete(holdId); }
   private sweep(now: number) { for (const [id, h] of this.holds) if (h.expires <= now) this.holds.delete(id); }
 }

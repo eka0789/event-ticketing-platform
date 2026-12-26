@@ -14,5 +14,5 @@ export async function GET() {
   const db = getDb();
   db.tx(() => expireStaleOrders(db));
   const orders = listOrdersForUser(user.id, db).map((o) => ({ ...o, tickets: ticketsForOrder(o.id, db) }));
-  return NextResponse.json({ orders });
+  return NextResponse.json({ orders }, { headers: { "Cache-Control": "no-store, private" } });
 }

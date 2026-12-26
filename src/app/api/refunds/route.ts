@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await currentUser();
   if (!user) return apiError(401, "UNAUTHENTICATED", "Silakan masuk terlebih dahulu");
-  return NextResponse.json({ refunds: listRefunds(getDb(), { userId: user.id }) });
+  return NextResponse.json({ refunds: listRefunds(getDb(), { userId: user.id }) }, { headers: { "Cache-Control": "no-store, private" } });
 }
 
 const Schema = z.object({ orderId: z.string().min(3).max(60), reason: z.string().max(500).optional() });
