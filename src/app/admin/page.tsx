@@ -6,10 +6,17 @@ import { getDb } from "@/lib/db";
 import { isPlatformAdmin } from "@/lib/rbac";
 import { RBAC_MATRIX } from "@/lib/permissions";
 import { idr } from "@/lib/core";
+import { listCoupons } from "@/lib/admin";
 import { expireStaleOrders, listAllOrders, listPayments } from "@/lib/commerce";
 import { listRefunds } from "@/lib/refunds";
-import { auditLogs, platformSummary } from "@/lib/reporting";
-import { RefundActions, ConfirmManualButton } from "@/components/AdminActions";
+import { auditLogs, outboxPending, platformSummary } from "@/lib/reporting";
+import {
+  AdminCouponPanel,
+  AdminMaintenancePanel,
+  ConfirmManualButton,
+  OrgAdminRow,
+  RefundActions,
+} from "@/components/AdminActions";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +56,8 @@ export default async function AdminPage() {
   const orders = listAllOrders(db);
   const payments = listPayments(db);
   const refunds = listRefunds(db);
+  const coupons = listCoupons(db);
+  const pendingOutbox = outboxPending(db, 200).filter((o) => o.status === "pending").length;
   const logs = auditLogs(db, 18);
   const orgs = db.all<{ id: string; name: string; slug: string; fee_bps: number; status: string }>(
     "select id, name, slug, fee_bps, status from organizations order by name"
@@ -56,7 +65,7 @@ export default async function AdminPage() {
 
   const cards = [
     { icon: <CreditCard size={18} aria-hidden="true" />, label: "Pendapatan platform (fee bersih)", value: idr(s.platformRevenue), featured: true },
-    { icon: <Store size={18} aria-hidden="true" />, label: "Penjualan kotor organizer", value: idr(s.grossSales), featured: false },
+    { icon: <Store size={18} aria-hidden="true" />, label: "Penjualan bruto (ledger)", value: idr(s.grossSales), featured: false },
     { icon: <RotateCcw size={18} aria-hidden="true" />, label: "Refund diproses / menunggu", value: `${idr(s.refunds - s.feeReturns)} · ${s.pendingRefunds} antrean`, featured: false },
     { icon: <Ticket size={18} aria-hidden="true" />, label: "Tiket terbit / check-in", value: `${s.ticketsIssued} / ${s.checkedIn}`, featured: false },
   ];
@@ -94,7 +103,11 @@ export default async function AdminPage() {
         ))}
       </div>
 
-      <section className="ruang-card" style={{ marginTop: 24 }}>
+      <div style={{ marginTop: 20 }}>
+        <AdminMaintenancePanel pendingOutbox={pendingOutbox} />
+      </div>
+
+      <section className="ruang-card" style={{ marginTop: 20 }}>
         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Antrean Refund</h2>
         <p className="ruang-hint" style={{ margin: "6px 0 12px" }}>
           Alur: setujui lalu catat refund manual selesai oleh admin, atau untuk Midtrans/Xendit selesaikan di dashboard provider dan catat referensinya. Ledger dibalik otomatis saat refund selesai.
@@ -141,6 +154,10 @@ export default async function AdminPage() {
           </div>
         )}
       </section>
+
+      <div style={{ marginTop: 20 }}>
+        <AdminCouponPanel coupons={coupons} />
+      </div>
 
       <div className="grid lg:grid-cols-2 gap-5 mt-5">
         <section className="ruang-card">
@@ -259,18 +276,9 @@ export default async function AdminPage() {
               <Users size={18} style={{ color: "#3d5412" }} aria-hidden="true" />
               Organizer
             </h2>
-            <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "grid", gap: 10 }}>
               {orgs.map((o) => (
-                <div key={o.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, border: "1px solid #d8d8ce", borderRadius: 10, padding: "10px 14px", background: "#faf9f4" }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 14 }}>{o.name}</div>
-                    <div className="ruang-code" style={{ marginTop: 2 }}>{o.slug}</div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div className="tabular-nums" style={{ fontSize: 12, color: "#525c54" }}>fee {o.fee_bps / 100}%</div>
-                    <span className="ruang-badge ruang-badge-accent" style={{ marginTop: 4 }}>{o.status}</span>
-                  </div>
-                </div>
+                <OrgAdminRow key={o.id} org={o} />
               ))}
             </div>
           </section>

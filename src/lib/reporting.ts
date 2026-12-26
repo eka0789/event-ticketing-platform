@@ -1,6 +1,6 @@
 import type { AppDb } from "./db";
 import { getDb } from "./db";
-import { allocateOrderByOrg, rowToOrder, type OrderRow, type OrderView } from "./commerce";
+import { allocateOrderByOrg, loadFeeBpsByOrg, rowToOrder, type OrderRow, type OrderView } from "./commerce";
 
 type LedgerSum = { kind: string; total: number | null };
 
@@ -42,7 +42,8 @@ export function orgOrders(db: AppDb, orgId: string): OrderView[] {
     .all<OrderRow>("select distinct o.* from orders o join order_items i on i.order_id = o.id where i.org_id = ? order by o.created_at desc", orgId)
     .map((r) => {
       const full = rowToOrder(db, r);
-      const split = allocateOrderByOrg(full.items, full.discount, full.platformFee).find((s) => s.orgId === orgId);
+      const feeBpsByOrg = loadFeeBpsByOrg(db, full.items.map((i) => i.orgId));
+      const split = allocateOrderByOrg(full.items, full.discount, full.platformFee, feeBpsByOrg).find((s) => s.orgId === orgId);
       const orgItems = full.items.filter((i) => i.orgId === orgId);
       if (!split) return { ...full, items: orgItems };
       return {

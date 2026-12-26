@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, Lock, QrCode, XCircle } from "lucide-react";
 
 type CheckinEvent = { id: string; title: string; slug: string };
+type Stats = { total: number; valid: number; checkedIn: number; refunded: number; cancelled: number };
+type ScanRecord = { time: string; result: string; detail: string };
+
 const LABELS: Record<string, string> = {
   VALID: "VALID: tiket sah, silakan masuk.",
   ALREADY_CHECKED_IN: "ALREADY_CHECKED_IN: QR ini sudah pernah dipakai. Tolak.",
@@ -29,8 +32,25 @@ export default function CheckinPage() {
   const [ready, setReady] = useState(false);
   const [events, setEvents] = useState<CheckinEvent[]>([]);
   const [eventId, setEventId] = useState("");
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [history, setHistory] = useState<ScanRecord[]>([]);
   const [needLogin, setNeedLogin] = useState(false);
   const [error, setError] = useState("");
+
+  const fetchStats = useCallback(async (id: string) => {
+    if (!id) {
+      setStats(null);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/tickets/stats?eventId=${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      const d = await res.json();
+      setStats(d.stats ?? null);
+    } catch {
+      /* ignore transient stats failure */
+    }
+  }, []);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -40,12 +60,21 @@ export default function CheckinPage() {
           return;
         }
         const d = await r.json();
-        setEvents(d.checkinEvents ?? []);
-        if ((d.checkinEvents ?? []).length) setEventId(d.checkinEvents[0].id);
+        const list = (d.checkinEvents ?? []) as CheckinEvent[];
+        setEvents(list);
+        if (list.length) setEventId(list[0].id);
       })
       .catch(() => {})
       .finally(() => setReady(true));
   }, []);
+
+  useEffect(() => {
+    if (!eventId) return;
+    const t = window.setTimeout(() => {
+      void fetchStats(eventId);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [eventId, fetchStats]);
 
   async function validate(e: React.FormEvent) {
     e.preventDefault();
@@ -61,9 +90,17 @@ export default function CheckinPage() {
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error?.message ?? "Validasi gagal");
+      const info = d.ticket ? `${d.ticket.title} · ${d.ticket.category} · ${d.ticket.holderName}` : "";
       setResult(d.result);
-      setDetail(d.ticket ? `${d.ticket.title} · ${d.ticket.category} · ${d.ticket.holderName}` : "");
-      if (d.result === "VALID") setCode("");
+      setDetail(info);
+      setHistory((prev) => [
+        { time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), result: d.result, detail: info || "Kode tidak dikenal" },
+        ...prev,
+      ].slice(0, 10));
+      if (d.result === "VALID") {
+        setCode("");
+        if (eventId) void fetchStats(eventId);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Validasi gagal");
     } finally {
@@ -72,6 +109,7 @@ export default function CheckinPage() {
   }
 
   const ok = result === "VALID";
+  const pct = stats && stats.total > 0 ? Math.min(100, Math.round((stats.checkedIn / stats.total) * 100)) : 0;
 
   return (
     <div className="ruang-page-narrow">
@@ -118,49 +156,89 @@ export default function CheckinPage() {
       )}
 
       {ready && !needLogin && events.length > 0 && (
-        <form onSubmit={validate} className="ruang-card" style={{ display: "grid", gap: 14 }}>
-          <label className="ruang-label">
-            Event yang Anda jaga
-            <select value={eventId} onChange={(e) => setEventId(e.target.value)} className="ruang-select">
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id}>{ev.title}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="ruang-label">
-            Kode tiket QR
-            <input
-              required
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="ruang-input"
-              placeholder="Tempel token QR di sini"
-              style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace", fontSize: 13 }}
-            />
-          </label>
-
-          <button type="submit" disabled={busy} className="ruang-btn ruang-btn-primary" style={{ width: "100%" }}>
-            {busy ? "Memvalidasi..." : "Validasi & Check-in"}
-          </button>
-
-          {result && (
-            <div role="status" aria-live="polite" className={`ruang-alert ${ok ? "ruang-alert-success" : "ruang-alert-error"}`}>
-              {ok ? <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" /> : <XCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
-              <div>
-                <div style={{ fontWeight: 700 }}>{LABELS[result] ?? result}</div>
-                {detail && <div style={{ marginTop: 4 }}>{detail}</div>}
+        <div style={{ display: "grid", gap: 16 }}>
+          {stats && (
+            <section className="ruang-card" style={{ padding: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
+                <strong style={{ fontSize: 14 }}>Progres Check-in</strong>
+                <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700 }}>
+                  {stats.checkedIn} / {stats.total} tiket ({pct}%)
+                </span>
               </div>
-            </div>
+              <div className="ruang-progress-track" aria-hidden="true">
+                <div className="ruang-progress-fill-accent" style={{ width: `${pct}%` }} />
+              </div>
+              <div className="tabular-nums" style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8, fontSize: 12, color: "#525c54" }}>
+                <span>Menunggu: {stats.valid}</span>
+                <span>Check-in: {stats.checkedIn}</span>
+                <span>Refund/Batal: {stats.refunded + stats.cancelled}</span>
+              </div>
+            </section>
           )}
 
-          {error && (
-            <div role="alert" className="ruang-alert ruang-alert-error">
-              <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-              <span style={{ fontWeight: 600 }}>{error}</span>
-            </div>
+          <form onSubmit={validate} className="ruang-card" style={{ display: "grid", gap: 14 }}>
+            <label className="ruang-label">
+              Event yang Anda jaga
+              <select value={eventId} onChange={(e) => setEventId(e.target.value)} className="ruang-select">
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>{ev.title}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="ruang-label">
+              Kode tiket QR
+              <input
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="ruang-input"
+                placeholder="Tempel token QR di sini"
+                style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace", fontSize: 13 }}
+              />
+            </label>
+
+            <button type="submit" disabled={busy} className="ruang-btn ruang-btn-primary" style={{ width: "100%" }}>
+              {busy ? "Memvalidasi..." : "Validasi & Check-in"}
+            </button>
+
+            {result && (
+              <div role="status" aria-live="polite" className={`ruang-alert ${ok ? "ruang-alert-success" : "ruang-alert-error"}`}>
+                {ok ? <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" /> : <XCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
+                <div>
+                  <div style={{ fontWeight: 700 }}>{LABELS[result] ?? result}</div>
+                  {detail && <div style={{ marginTop: 4 }}>{detail}</div>}
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div role="alert" className="ruang-alert ruang-alert-error">
+                <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                <span style={{ fontWeight: 600 }}>{error}</span>
+              </div>
+            )}
+          </form>
+
+          {history.length > 0 && (
+            <section className="ruang-card">
+              <h2 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 700 }}>Riwayat Scan Sesi Ini</h2>
+              <div style={{ display: "grid", gap: 8 }}>
+                {history.map((item, i) => (
+                  <div key={`${item.time}-${i}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: 8, borderBottom: i === history.length - 1 ? 0 : "1px solid #d8d8ce", fontSize: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                      <span className={`ruang-badge ${item.result === "VALID" ? "ruang-badge-success" : item.result === "ALREADY_CHECKED_IN" ? "ruang-badge-warning" : "ruang-badge-danger"}`}>
+                        {item.result}
+                      </span>
+                      <span style={{ color: "#1d2925" }}>{item.detail}</span>
+                    </div>
+                    <span className="tabular-nums" style={{ color: "#525c54" }}>{item.time}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
-        </form>
+        </div>
       )}
 
       <section className="ruang-card" style={{ marginTop: 20 }}>

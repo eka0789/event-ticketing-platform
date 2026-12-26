@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Lock, LogOut, Ticket as TicketIcon } from "lucide-react";
+import { Copy, ExternalLink, Lock, LogOut, Printer, Ticket as TicketIcon } from "lucide-react";
 import { QrImg } from "@/components/CartClient";
 import { idr } from "@/lib/core";
 
 type Ticket = { ticketId: string; eventTitle: string; category: string; token: string; status: string; checkedInAt: string | null };
-type Order = { id: string; status: string; total: number; tickets: Ticket[] };
+type Payment = { provider: string; status: string; instructions: string | null; redirectUrl?: string | null } | null;
+type Order = { id: string; status: string; total: number; expiresAt?: string | null; payment?: Payment; tickets: Ticket[] };
 type Refund = { id: string; orderId: string; amount: number; status: string };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -25,6 +26,16 @@ const STATUS_BADGE: Record<string, string> = {
   cancelled: "ruang-badge-danger",
 };
 
+function safeHttpsUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function TicketsPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -33,6 +44,11 @@ export default function TicketsPage() {
   const [needLogin, setNeedLogin] = useState(false);
   const [msg, setMsg] = useState("");
   const [msgErr, setMsgErr] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [refundOrderId, setRefundOrderId] = useState<string | null>(null);
+  const [refundReason, setRefundReason] = useState("");
+  const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -64,15 +80,27 @@ export default function TicketsPage() {
     router.push("/sign-in");
   }
 
-  async function requestRefund(orderId: string) {
-    if (!window.confirm("Ajukan refund penuh untuk order ini? Tiket akan diblokir selama refund diproses.")) return;
+  async function copyToken(ticketId: string, token: string) {
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopiedId(ticketId);
+      window.setTimeout(() => setCopiedId((prev) => (prev === ticketId ? null : prev)), 2000);
+    } catch {
+      setMsgErr(true);
+      setMsg("Tidak dapat menyalin kode secara otomatis.");
+    }
+  }
+
+  async function submitRefund(e: React.FormEvent, orderId: string) {
+    e.preventDefault();
+    setActionBusy(true);
     setMsg("");
     setMsgErr(false);
     try {
       const res = await fetch("/api/refunds", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId, reason: "Diminta pembeli" }),
+        body: JSON.stringify({ orderId, reason: refundReason.trim() || "Diminta pembeli" }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -80,11 +108,38 @@ export default function TicketsPage() {
         setMsg(data.error?.message ?? "Refund gagal diajukan");
       } else {
         setMsg("Permintaan refund terkirim dan menunggu review admin.");
+        setRefundOrderId(null);
+        setRefundReason("");
         setTick((t) => t + 1);
       }
     } catch {
       setMsgErr(true);
       setMsg("Gagal menghubungi server. Coba lagi.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function cancelOrder(orderId: string) {
+    setActionBusy(true);
+    setMsg("");
+    setMsgErr(false);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsgErr(true);
+        setMsg(data.error?.message ?? "Order gagal dibatalkan");
+      } else {
+        setMsg(`Order ${orderId} dibatalkan dan stok dilepaskan.`);
+        setCancelOrderId(null);
+        setTick((t) => t + 1);
+      }
+    } catch {
+      setMsgErr(true);
+      setMsg("Gagal menghubungi server. Coba lagi.");
+    } finally {
+      setActionBusy(false);
     }
   }
 
@@ -99,15 +154,23 @@ export default function TicketsPage() {
           <p className="ruang-subtitle">Tunjukkan kode QR di pintu masuk. Satu QR hanya berlaku untuk satu kali check-in.</p>
         </div>
         {!needLogin && !loading && (
-          <button type="button" onClick={logout} className="ruang-btn ruang-btn-outline">
-            <LogOut size={15} aria-hidden="true" />
-            Keluar
-          </button>
+          <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {tickets.length > 0 && (
+              <button type="button" onClick={() => window.print()} className="ruang-btn ruang-btn-outline">
+                <Printer size={15} aria-hidden="true" />
+                Cetak Tiket
+              </button>
+            )}
+            <button type="button" onClick={logout} className="ruang-btn ruang-btn-outline">
+              <LogOut size={15} aria-hidden="true" />
+              Keluar
+            </button>
+          </div>
         )}
       </header>
 
       {msg && (
-        <div role={msgErr ? "alert" : "status"} className={`ruang-alert ${msgErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ marginBottom: 20 }}>
+        <div role={msgErr ? "alert" : "status"} className={`no-print ruang-alert ${msgErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ marginBottom: 20 }}>
           <span>{msg}</span>
         </div>
       )}
@@ -172,6 +235,16 @@ export default function TicketsPage() {
                 <p className="ruang-code" style={{ margin: 0, wordBreak: "break-all" }}>
                   Kode: {t.token.slice(0, 22)}...
                 </p>
+                <div className="no-print" style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    onClick={() => copyToken(t.ticketId, t.token)}
+                    className="ruang-btn ruang-btn-outline ruang-btn-sm"
+                  >
+                    <Copy size={13} aria-hidden="true" />
+                    {copiedId === t.ticketId ? "Tersalin" : "Salin kode"}
+                  </button>
+                </div>
               </div>
             </article>
           ))}
@@ -179,7 +252,7 @@ export default function TicketsPage() {
       )}
 
       {!loading && !needLogin && orders.length > 0 && (
-        <section className="ruang-card" style={{ marginTop: 32 }}>
+        <section className="no-print ruang-card" style={{ marginTop: 32 }}>
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Order &amp; Refund</h2>
           <p className="ruang-hint" style={{ margin: "6px 0 14px" }}>
             Refund penuh hanya tersedia untuk order berstatus paid yang tiketnya belum check-in. Dana kembali melalui kanal pembayaran asal setelah diproses admin.
@@ -188,37 +261,94 @@ export default function TicketsPage() {
             {orders.map((o) => {
               const latestRef = refunds.find((r) => r.orderId === o.id);
               const activeRef = refunds.find((r) => r.orderId === o.id && !["rejected", "failed"].includes(r.status));
+              const payHref = safeHttpsUrl(o.payment?.redirectUrl);
+              const canCancel = o.status === "awaiting_payment" || o.status === "pending";
+              const canRefund = o.status === "paid" && !activeRef && o.total > 0;
               return (
                 <div
                   key={o.id}
                   style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
+                    display: "grid",
+                    gap: 10,
                     padding: "12px 14px",
                     borderRadius: 8,
                     border: "1px solid #d8d8ce",
                     background: "#faf9f4",
                   }}
                 >
-                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
-                    <span className="ruang-code" style={{ fontWeight: 700 }}>{o.id}</span>
-                    <strong className="tabular-nums">{idr(o.total)}</strong>
-                    <span className={`ruang-badge ${o.status === "paid" ? "ruang-badge-success" : "ruang-badge-neutral"}`}>
-                      {o.status}
-                    </span>
-                    {latestRef && <span className="ruang-badge ruang-badge-warning">refund: {latestRef.status}</span>}
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
+                      <span className="ruang-code" style={{ fontWeight: 700 }}>{o.id}</span>
+                      <strong className="tabular-nums">{idr(o.total)}</strong>
+                      <span className={`ruang-badge ${o.status === "paid" ? "ruang-badge-success" : canCancel ? "ruang-badge-warning" : "ruang-badge-neutral"}`}>
+                        {o.status}
+                      </span>
+                      {latestRef && <span className="ruang-badge ruang-badge-warning">refund: {latestRef.status}</span>}
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {canCancel && payHref && (
+                        <a href={payHref} target="_blank" rel="noopener noreferrer" className="ruang-btn ruang-btn-primary ruang-btn-sm">
+                          Bayar
+                          <ExternalLink size={13} aria-hidden="true" />
+                        </a>
+                      )}
+                      {canCancel && cancelOrderId !== o.id && (
+                        <button type="button" onClick={() => setCancelOrderId(o.id)} className="ruang-btn ruang-btn-danger ruang-btn-sm">
+                          Batalkan Order
+                        </button>
+                      )}
+                      {canRefund && refundOrderId !== o.id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRefundOrderId(o.id);
+                            setRefundReason("");
+                          }}
+                          className="ruang-btn ruang-btn-danger ruang-btn-sm"
+                        >
+                          Ajukan refund penuh
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {o.status === "paid" && !activeRef && o.total > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => requestRefund(o.id)}
-                      className="ruang-btn ruang-btn-danger ruang-btn-sm"
-                    >
-                      Ajukan refund penuh
-                    </button>
+
+                  {canCancel && o.payment?.instructions && (
+                    <p className="ruang-hint" style={{ margin: 0 }}>{o.payment.instructions}</p>
+                  )}
+
+                  {cancelOrderId === o.id && (
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, paddingTop: 6, borderTop: "1px dashed #d8d8ce" }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: "#991b1b" }}>Batalkan order ini dan lepaskan stok?</span>
+                      <button type="button" disabled={actionBusy} onClick={() => cancelOrder(o.id)} className="ruang-btn ruang-btn-danger ruang-btn-sm">
+                        {actionBusy ? "Membatalkan..." : "Ya, batalkan"}
+                      </button>
+                      <button type="button" disabled={actionBusy} onClick={() => setCancelOrderId(null)} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+                        Tutup
+                      </button>
+                    </div>
+                  )}
+
+                  {refundOrderId === o.id && (
+                    <form onSubmit={(e) => submitRefund(e, o.id)} style={{ display: "grid", gap: 8, paddingTop: 8, borderTop: "1px dashed #d8d8ce" }}>
+                      <label className="ruang-label" style={{ fontSize: 12 }}>
+                        Alasan pengajuan refund penuh
+                        <input
+                          value={refundReason}
+                          onChange={(e) => setRefundReason(e.target.value)}
+                          maxLength={500}
+                          className="ruang-input"
+                          placeholder="Contoh: Berhalangan hadir karena jadwal berubah"
+                        />
+                      </label>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                        <button type="submit" disabled={actionBusy} className="ruang-btn ruang-btn-danger ruang-btn-sm">
+                          {actionBusy ? "Mengirim..." : "Kirim Permintaan Refund"}
+                        </button>
+                        <button type="button" disabled={actionBusy} onClick={() => setRefundOrderId(null)} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+                          Batal
+                        </button>
+                      </div>
+                    </form>
                   )}
                 </div>
               );

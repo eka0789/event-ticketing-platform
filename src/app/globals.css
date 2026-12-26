@@ -2070,3 +2070,28 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  .ruang-shell-header,
+  .site-footer,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+
+  .ruang-page {
+    width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .ruang-ticket-pass {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+    border-color: #1d2925 !important;
+  }
+}

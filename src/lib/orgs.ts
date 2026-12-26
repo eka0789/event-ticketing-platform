@@ -58,6 +58,28 @@ export function removeStaff(input: { orgId: string; actorUserId: string; userId:
   });
 }
 
+export type EventStaffView = { eventId: string; eventTitle: string; userId: string; email: string; name: string; permissions: string[]; createdAt: string };
+
+export function listEventStaff(db: AppDb, orgId: string): EventStaffView[] {
+  return db.all<{ event_id: string; event_title: string; user_id: string; email: string; name: string; permissions: string; created_at: string }>(
+    `select s.event_id, e.title as event_title, s.user_id, u.email, u.name, s.permissions, s.created_at
+       from event_staff s
+       join events e on e.id = s.event_id
+       join users u on u.id = s.user_id
+      where e.org_id = ?
+      order by e.title, u.name`,
+    orgId,
+  ).map((r) => ({
+    eventId: r.event_id,
+    eventTitle: r.event_title,
+    userId: r.user_id,
+    email: r.email,
+    name: r.name,
+    permissions: parsePermissions(r.permissions),
+    createdAt: r.created_at,
+  }));
+}
+
 /** Assign a registered user as check-in staff for one event (event-scoped, no tenant-wide access). */
 export function assignEventStaff(input: { eventId: string; actorUserId: string; email: string }, db: AppDb = getDb()): { eventId: string; userId: string } {
   const ev = db.get<{ id: string; org_id: string }>("select id, org_id from events where id = ?", input.eventId);
@@ -71,6 +93,17 @@ export function assignEventStaff(input: { eventId: string; actorUserId: string; 
     audit(db, { actorUserId: input.actorUserId, actorRole: "owner", action: "event_staff.assigned", targetType: "event", targetId: ev.id, meta: { userId: user.id } });
   });
   return { eventId: ev.id, userId: user.id };
+}
+
+export function removeEventStaff(input: { eventId: string; actorUserId: string; userId: string }, db: AppDb = getDb()): void {
+  const ev = db.get<{ id: string; org_id: string }>("select id, org_id from events where id = ?", input.eventId);
+  if (!ev) throw new OrgError("Event tidak ditemukan", 404);
+  if (!isOrgOwnerOrAdmin(db, input.actorUserId, ev.org_id)) throw new OrgError("Hanya owner organisasi yang dapat menghapus staff event", 403);
+  db.tx(() => {
+    const r = db.run("delete from event_staff where event_id = ? and user_id = ?", ev.id, input.userId);
+    if (r.changes === 0) throw new OrgError("Penugasan staff event tidak ditemukan", 404);
+    audit(db, { actorUserId: input.actorUserId, actorRole: isPlatformAdmin(db, input.actorUserId) ? "platform_admin" : "owner", action: "event_staff.removed", targetType: "event", targetId: ev.id, meta: { userId: input.userId } });
+  });
 }
 
 export function randomOrgId() {

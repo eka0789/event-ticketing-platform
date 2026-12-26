@@ -97,3 +97,18 @@ export function validateAndCheckin(input: { token: string; eventId?: string | nu
     return { result: "VALID", ticket: { ...summary, checkedInAt: now } };
   });
 }
+
+export type EventCheckinStats = { eventId: string; total: number; valid: number; checkedIn: number; refunded: number; cancelled: number };
+
+export function eventCheckinStats(eventId: string, db: AppDb = getDb()): EventCheckinStats {
+  const rows = db.all<{ status: string; c: number }>(
+    "select status, count(*) as c from tickets where event_id = ? group by status",
+    eventId,
+  );
+  const count = (s: string) => Number(rows.find((r) => r.status === s)?.c ?? 0);
+  const valid = count("valid");
+  const checkedIn = count("checked_in");
+  const refunded = count("refunded");
+  const cancelled = count("cancelled");
+  return { eventId, total: valid + checkedIn + refunded + cancelled, valid, checkedIn, refunded, cancelled };
+}

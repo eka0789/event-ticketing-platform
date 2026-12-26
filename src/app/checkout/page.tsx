@@ -3,13 +3,32 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Clock, ShieldCheck, ShoppingBag, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, ExternalLink, Minus, Plus, ShieldCheck, ShoppingBag, Tag, Trash2 } from "lucide-react";
 import { loadCart, saveCart, type CartLine } from "@/components/CartClient";
 import { idr } from "@/lib/core";
 
 type Ticket = { ticketId: string; eventTitle: string; category: string; status: string; token: string };
-type Order = { id: string; total: number; status: string; provider?: string; providerRef?: string; tickets: Ticket[] };
-type Payment = { provider: string; providerRef: string; status: string; instructions: string | null };
+type Order = { id: string; total: number; status: string; expiresAt?: string | null; provider?: string; providerRef?: string; tickets: Ticket[] };
+type Payment = { provider: string; providerRef: string; status: string; instructions: string | null; redirectUrl?: string | null };
+type PricingPreview = { subtotal: number; discount: number; platformFee: number; total: number; couponCode: string | null; couponApplied: boolean };
+
+function safeHttpsUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatCountdown(msLeft: number): string {
+  if (msLeft <= 0) return "00:00";
+  const totalSec = Math.floor(msLeft / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -17,10 +36,17 @@ export default function CheckoutPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [coupon, setCoupon] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PricingPreview | null>(null);
+  const [couponMsg, setCouponMsg] = useState("");
+  const [couponErr, setCouponErr] = useState(false);
+  const [couponBusy, setCouponBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [order, setOrder] = useState<Order | null>(null);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cancelConfirm, setCancelConfirm] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [user, setUser] = useState<{ name: string; email: string } | null>(null);
   const [checked, setChecked] = useState(false);
   const idemRef = useRef<{ sig: string; key: string } | null>(null);
@@ -41,12 +67,71 @@ export default function CheckoutPage() {
     return () => cancelAnimationFrame(frame);
   }, []);
 
+  useEffect(() => {
+    if (!order || order.status !== "awaiting_payment" || !order.expiresAt) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [order]);
+
   const subtotal = cart.reduce((s, c) => s + c.price * c.qty, 0);
+
+  function updateQty(index: number, delta: number) {
+    const next = cart.map((item, j) => {
+      if (j !== index) return item;
+      return { ...item, qty: Math.max(1, Math.min(10, item.qty + delta)) };
+    });
+    setCart(next);
+    saveCart(next);
+    setPreview(null);
+    setCouponMsg("");
+  }
+
+  function removeItem(index: number) {
+    const next = cart.filter((_, j) => j !== index);
+    setCart(next);
+    saveCart(next);
+    setPreview(null);
+    setCouponMsg("");
+  }
+
+  async function applyCoupon() {
+    if (!cart.length) return;
+    setCouponBusy(true);
+    setCouponMsg("");
+    setCouponErr(false);
+    try {
+      const code = coupon.trim().toUpperCase();
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          couponCode: code || undefined,
+          items: cart.map((c) => ({ kind: c.kind, refId: c.refId, qty: c.qty })),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message ?? "Kupon tidak valid");
+      setPreview(data.pricing);
+      setAppliedCoupon(data.pricing.couponCode ?? null);
+      if (data.pricing.couponApplied) {
+        setCouponMsg(`Kupon ${data.pricing.couponCode} diterapkan: hemat ${idr(data.pricing.discount)}.`);
+      } else {
+        setCouponMsg("Estimasi biaya diperbarui dari server.");
+      }
+    } catch (err) {
+      setCouponErr(true);
+      setAppliedCoupon(null);
+      setPreview(null);
+      setCouponMsg(err instanceof Error ? err.message : "Gagal memeriksa kupon");
+    } finally {
+      setCouponBusy(false);
+    }
+  }
 
   function getIdempotencyKey() {
     const sig = JSON.stringify({
       email: email.trim().toLowerCase(),
-      coupon: coupon.trim().toUpperCase(),
+      coupon: (appliedCoupon ?? coupon).trim().toUpperCase(),
       items: cart.map((c) => [c.kind, c.refId, c.qty]),
     });
     if (!idemRef.current || idemRef.current.sig !== sig) {
@@ -60,13 +145,14 @@ export default function CheckoutPage() {
     setBusy(true);
     setMsg("");
     try {
+      const codeToSend = coupon.trim() || undefined;
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
           email,
-          couponCode: coupon || undefined,
+          couponCode: codeToSend,
           idempotencyKey: getIdempotencyKey(),
           items: cart.map((c) => ({ kind: c.kind, refId: c.refId, qty: c.qty })),
         }),
@@ -105,8 +191,30 @@ export default function CheckoutPage() {
     }
   }
 
+  async function cancelOrder() {
+    if (!order) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(order.id)}/cancel`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message ?? "Gagal membatalkan order");
+      setOrder((prev) => (prev ? { ...prev, status: data.order.status } : prev));
+      setCancelConfirm(false);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Gagal membatalkan order");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (order) {
     const isPaid = order.status === "paid";
+    const isOpen = order.status === "awaiting_payment";
+    const redirectHref = safeHttpsUrl(payment?.redirectUrl);
+    const msLeft = order.expiresAt ? Date.parse(order.expiresAt) - nowMs : null;
     return (
       <div className="ruang-page-narrow">
         <div className="ruang-card" style={{ padding: 28, textAlign: "center" }}>
@@ -128,7 +236,7 @@ export default function CheckoutPage() {
           <h1 className="ruang-title" style={{ marginTop: 16, fontSize: 26 }}>Order {order.id}</h1>
           <p className="tabular-nums" style={{ margin: "8px 0 0", color: "#525c54", fontSize: 15 }}>
             Total <strong style={{ color: "#1d2925" }}>{idr(order.total)}</strong> · Status{" "}
-            <span className={`ruang-badge ${isPaid ? "ruang-badge-success" : "ruang-badge-warning"}`}>
+            <span className={`ruang-badge ${isPaid ? "ruang-badge-success" : isOpen ? "ruang-badge-warning" : "ruang-badge-neutral"}`}>
               {order.status}
             </span>
           </p>
@@ -136,29 +244,65 @@ export default function CheckoutPage() {
           {!isPaid ? (
             <>
               <div className="ruang-alert ruang-alert-warning" style={{ marginTop: 20, textAlign: "left" }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>{payment?.instructions ?? "Menunggu pembayaran."}</div>
+                <div style={{ width: "100%" }}>
+                  <div style={{ fontWeight: 600 }}>{payment?.instructions ?? (isOpen ? "Menunggu pembayaran." : "Order ini tidak lagi menunggu pembayaran.")}</div>
+                  {isOpen && msLeft !== null && (
+                    <div className="tabular-nums" style={{ marginTop: 6, fontSize: 13, fontWeight: 700 }}>
+                      Sisa waktu reservasi: {msLeft > 0 ? formatCountdown(msLeft) : "Kedaluwarsa"}
+                    </div>
+                  )}
                   <div style={{ marginTop: 6, fontSize: 12 }}>
-                    Order ditahan sampai {order.status === "expired" ? "kedaluwarsa" : "batas waktu pembayaran"}.
-                    Status lunas hanya dari webhook terverifikasi atau konfirmasi admin.
+                    Status lunas hanya berubah dari webhook terverifikasi atau konfirmasi admin.
                   </div>
                 </div>
               </div>
-              {order.status === "awaiting_payment" && payment?.provider === "manual" && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={payDemo}
-                  className="ruang-btn ruang-btn-primary"
-                  style={{ marginTop: 18 }}
-                >
-                  {busy ? "Memproses..." : "Konfirmasi Bayar Demo (khusus pengembangan)"}
-                </button>
-              )}
-              {order.status === "awaiting_payment" && payment?.provider !== "manual" && payment?.status === "pending" && (
-                <p className="ruang-hint" style={{ marginTop: 14 }}>
-                  Selesaikan pembayaran di halaman provider. Status akan berubah otomatis setelah webhook terverifikasi.
-                </p>
+
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 18 }}>
+                {isOpen && redirectHref && (
+                  <a href={redirectHref} target="_blank" rel="noopener noreferrer" className="ruang-btn ruang-btn-primary">
+                    Lanjutkan Pembayaran
+                    <ExternalLink size={15} aria-hidden="true" />
+                  </a>
+                )}
+                {isOpen && payment?.provider === "manual" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={payDemo}
+                    className="ruang-btn ruang-btn-primary"
+                  >
+                    {busy ? "Memproses..." : "Konfirmasi Bayar Demo (khusus pengembangan)"}
+                  </button>
+                )}
+                {isOpen && !cancelConfirm && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setCancelConfirm(true)}
+                    className="ruang-btn ruang-btn-danger"
+                  >
+                    Batalkan Order
+                  </button>
+                )}
+                {isOpen && cancelConfirm && (
+                  <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8, width: "100%", marginTop: 4 }}>
+                    <span style={{ fontSize: 13, color: "#991b1b", fontWeight: 600, width: "100%" }}>
+                      Yakin batalkan order? Stok yang ditahan akan dikembalikan.
+                    </span>
+                    <button type="button" disabled={busy} onClick={cancelOrder} className="ruang-btn ruang-btn-danger ruang-btn-sm">
+                      {busy ? "Membatalkan..." : "Ya, batalkan"}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setCancelConfirm(false)} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+                      Kembali
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {!isOpen && (
+                <div style={{ marginTop: 16 }}>
+                  <Link href="/events" className="ruang-btn ruang-btn-outline">Kembali ke Event</Link>
+                </div>
               )}
             </>
           ) : (
@@ -194,7 +338,7 @@ export default function CheckoutPage() {
         <div>
           <p className="ruang-kicker">Transaksi terverifikasi</p>
           <h1 className="ruang-title">Checkout</h1>
-          <p className="ruang-subtitle">Harga, diskon kupon, biaya platform 5%, dan stok dihitung ulang oleh server saat order dibuat.</p>
+          <p className="ruang-subtitle">Harga, diskon kupon, komisi platform per organizer, dan stok dihitung ulang oleh server saat order dibuat.</p>
         </div>
       </header>
 
@@ -240,16 +384,40 @@ export default function CheckoutPage() {
             />
           </label>
 
-          <label className="ruang-label">
-            <span>Kode kupon <span className="ruang-hint">(opsional, coba HEMAT10)</span></span>
-            <input
-              value={coupon}
-              onChange={(e) => setCoupon(e.target.value.toUpperCase())}
-              className="ruang-input"
-              placeholder="HEMAT10"
-              style={{ textTransform: "uppercase", letterSpacing: "0.04em" }}
-            />
-          </label>
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="coupon-input" className="ruang-label">
+              <span>Kode kupon <span className="ruang-hint">(opsional, coba HEMAT10)</span></span>
+            </label>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <input
+                id="coupon-input"
+                value={coupon}
+                onChange={(e) => {
+                  setCoupon(e.target.value.toUpperCase());
+                  setPreview(null);
+                  setAppliedCoupon(null);
+                  setCouponMsg("");
+                }}
+                className="ruang-input"
+                placeholder="HEMAT10"
+                style={{ flex: "1 1 180px", textTransform: "uppercase", letterSpacing: "0.04em" }}
+              />
+              <button
+                type="button"
+                disabled={couponBusy || !cart.length || !user}
+                onClick={applyCoupon}
+                className="ruang-btn ruang-btn-outline"
+              >
+                <Tag size={15} aria-hidden="true" />
+                {couponBusy ? "Memeriksa..." : "Terapkan Kupon"}
+              </button>
+            </div>
+            {couponMsg && (
+              <div role="status" className={`ruang-alert ${couponErr ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ padding: "8px 12px", fontSize: 12 }}>
+                <span>{couponMsg}</span>
+              </div>
+            )}
+          </div>
 
           <div>
             <div className="ruang-hint" style={{ marginBottom: 8 }}>Metode pembayaran yang didukung:</div>
@@ -273,7 +441,7 @@ export default function CheckoutPage() {
             className="ruang-btn ruang-btn-primary tabular-nums"
             style={{ width: "100%" }}
           >
-            {busy ? "Memproses..." : `Buat Order · ${idr(subtotal)}`}
+            {busy ? "Memproses..." : `Buat Order · ${idr(preview ? preview.total : subtotal)}`}
           </button>
 
           <p className="ruang-hint" style={{ margin: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
@@ -299,38 +467,59 @@ export default function CheckoutPage() {
             <ul style={{ listStyle: "none", margin: "14px 0 0", padding: 0, display: "grid", gap: 10 }}>
               {cart.map((c, i) => (
                 <li
-                  key={`${c.refId}-${i}`}
+                  key={`${c.kind}-${c.refId}-${i}`}
                   style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 10,
+                    display: "grid",
+                    gap: 8,
                     padding: "10px 12px",
                     borderRadius: 8,
                     border: "1px solid #d8d8ce",
                     background: "#faf9f4",
                   }}
                 >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 13, color: "#1d2925" }}>{c.name}</div>
-                    <div className="tabular-nums" style={{ fontSize: 12, color: "#525c54", marginTop: 2 }}>
-                      {c.qty} × {idr(c.price)}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13, color: "#1d2925" }}>{c.name}</div>
+                      <div className="tabular-nums" style={{ fontSize: 12, color: "#525c54", marginTop: 2 }}>
+                        {idr(c.price)} / item
+                      </div>
                     </div>
+                    <strong className="tabular-nums" style={{ fontSize: 13, flexShrink: 0 }}>{idr(c.price * c.qty)}</strong>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                    <strong className="tabular-nums" style={{ fontSize: 13 }}>{idr(c.price * c.qty)}</strong>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        aria-label={`Kurangi jumlah ${c.name}`}
+                        disabled={c.qty <= 1}
+                        onClick={() => updateQty(i, -1)}
+                        className="ruang-btn ruang-btn-outline"
+                        style={{ minHeight: 34, minWidth: 34, padding: 0 }}
+                      >
+                        <Minus size={14} aria-hidden="true" />
+                      </button>
+                      <span className="tabular-nums" style={{ minWidth: 24, textAlign: "center", fontWeight: 700, fontSize: 13 }}>
+                        {c.qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Tambah jumlah ${c.name}`}
+                        disabled={c.qty >= 10}
+                        onClick={() => updateQty(i, 1)}
+                        className="ruang-btn ruang-btn-outline"
+                        style={{ minHeight: 34, minWidth: 34, padding: 0 }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                      </button>
+                    </div>
                     <button
                       type="button"
                       aria-label={`Hapus ${c.name} dari keranjang`}
-                      onClick={() => {
-                        const n = cart.filter((_, j) => j !== i);
-                        setCart(n);
-                        saveCart(n);
-                      }}
+                      onClick={() => removeItem(i)}
                       className="ruang-btn ruang-btn-danger"
-                      style={{ minHeight: 38, minWidth: 38, padding: 0 }}
+                      style={{ minHeight: 34, minWidth: 34, padding: 0 }}
                     >
-                      <Trash2 size={15} aria-hidden="true" />
+                      <Trash2 size={14} aria-hidden="true" />
                     </button>
                   </div>
                 </li>
@@ -338,12 +527,30 @@ export default function CheckoutPage() {
             </ul>
           )}
 
-          <div style={{ borderTop: "1px solid #d8d8ce", marginTop: 16, paddingTop: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontWeight: 600, fontSize: 14 }}>Subtotal*</span>
-            <strong className="tabular-nums" style={{ fontSize: 18 }}>{idr(subtotal)}</strong>
+          <div style={{ borderTop: "1px solid #d8d8ce", marginTop: 16, paddingTop: 14, display: "grid", gap: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#525c54" }}>
+              <span>Subtotal</span>
+              <span className="tabular-nums">{idr(preview ? preview.subtotal : subtotal)}</span>
+            </div>
+            {preview && (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: preview.discount > 0 ? "#166534" : "#525c54" }}>
+                  <span>Diskon{preview.couponCode ? ` (${preview.couponCode})` : ""}</span>
+                  <span className="tabular-nums">-{idr(preview.discount)}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#525c54" }}>
+                  <span>Biaya platform</span>
+                  <span className="tabular-nums">{idr(preview.platformFee)}</span>
+                </div>
+              </>
+            )}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px dashed #d8d8ce", marginTop: 4 }}>
+              <span style={{ fontWeight: 700, fontSize: 14 }}>{preview ? "Total" : "Subtotal*"}</span>
+              <strong className="tabular-nums" style={{ fontSize: 18 }}>{idr(preview ? preview.total : subtotal)}</strong>
+            </div>
           </div>
           <p className="ruang-hint" style={{ margin: "6px 0 0" }}>
-            *Diskon kupon dan biaya platform 5% dihitung server saat order dibuat.
+            {preview ? "Estimasi terverifikasi server. Nilai akhir dikunci saat order dibuat." : "*Klik Terapkan Kupon untuk melihat rincian diskon dan biaya platform dari server."}
           </p>
         </aside>
       </div>

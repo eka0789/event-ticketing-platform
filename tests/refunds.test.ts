@@ -77,9 +77,9 @@ describe("refund review workflow and ledger reversal", () => {
     const adminId = admin().id;
     const before = ledgerFor(order.id);
     expect(before).toEqual([
-      { org_id: "org-aktifkoding", kind: "sale", amount: 315000 },
+      { org_id: "org-aktifkoding", kind: "sale", amount: 330750 },
       { org_id: "org-aktifkoding", kind: "platform_fee", amount: -15750 },
-      { org_id: "org-nusalive", kind: "sale", amount: 157500 },
+      { org_id: "org-nusalive", kind: "sale", amount: 165375 },
       { org_id: "org-nusalive", kind: "platform_fee", amount: -7875 },
     ]);
 
@@ -100,15 +100,15 @@ describe("refund review workflow and ledger reversal", () => {
     expect(validateAndCheckin({ token: ticketsForOrder(order.id)[0].token, staffUserId: adminId }).result).toBe("REFUNDED");
 
     expect(ledgerFor(order.id).slice(before.length)).toEqual([
-      { org_id: "org-aktifkoding", kind: "refund", amount: -315000 },
+      { org_id: "org-aktifkoding", kind: "refund", amount: -330750 },
       { org_id: "org-aktifkoding", kind: "refund_fee_return", amount: 15750 },
-      { org_id: "org-nusalive", kind: "refund", amount: -157500 },
+      { org_id: "org-nusalive", kind: "refund", amount: -165375 },
       { org_id: "org-nusalive", kind: "refund_fee_return", amount: 7875 },
     ]);
-    expect(orgFinance(getDb(), "org-aktifkoding")).toEqual({ grossSales: 315000, platformFees: 15750, refunds: 315000, feeReturns: 15750, net: 0, paidOrders: 1 });
-    expect(orgFinance(getDb(), "org-nusalive")).toEqual({ grossSales: 157500, platformFees: 7875, refunds: 157500, feeReturns: 7875, net: 0, paidOrders: 1 });
+    expect(orgFinance(getDb(), "org-aktifkoding")).toEqual({ grossSales: 330750, platformFees: 15750, refunds: 330750, feeReturns: 15750, net: 0, paidOrders: 1 });
+    expect(orgFinance(getDb(), "org-nusalive")).toEqual({ grossSales: 165375, platformFees: 7875, refunds: 165375, feeReturns: 7875, net: 0, paidOrders: 1 });
     const p = platformSummary(getDb());
-    expect(p).toMatchObject({ grossSales: 472500, feesCollected: 23625, feeReturns: 23625, refunds: 472500, platformRevenue: 0, organizerNet: 0, pendingRefunds: 0 });
+    expect(p).toMatchObject({ grossSales: 496125, feesCollected: 23625, feeReturns: 23625, refunds: 496125, platformRevenue: 0, organizerNet: 0, pendingRefunds: 0 });
     expect(getDb().get<{ c: number }>("select count(*) as c from outbox where topic = 'refund.succeeded'")!.c).toBe(1);
 
     expect(() => reviewRefund({ refundId: req.id, adminUserId: adminId, action: "execute" })).toThrow(RefundError);
@@ -170,10 +170,10 @@ describe("refund review workflow and ledger reversal", () => {
     expect(getOrder(getDb(), res.order.id)?.status).toBe("refunded");
     expect(latestPayment(getDb(), res.order.id)?.status).toBe("refunded");
     expect(ledgerFor(res.order.id).slice(2)).toEqual([
-      { org_id: "org-aktifkoding", kind: "refund", amount: -700000 },
+      { org_id: "org-aktifkoding", kind: "refund", amount: -735000 },
       { org_id: "org-aktifkoding", kind: "refund_fee_return", amount: 35000 },
     ]);
-    expect(orgFinance(getDb(), "org-aktifkoding")).toMatchObject({ net: 0, refunds: 700000, feeReturns: 35000 });
+    expect(orgFinance(getDb(), "org-aktifkoding")).toMatchObject({ net: 0, refunds: 735000, feeReturns: 35000 });
   });
 
   it("rejects an unknown refund or unknown action", async () => {
@@ -196,17 +196,17 @@ describe("organizer and platform reporting", () => {
     settlePaid(db, orderB.order.id, { provider: "manual", providerRef: `TRF-${orderB.order.id}`, amount: orderB.order.total });
 
     const finance = orgFinance(db, "org-aktifkoding");
-    // orderA share: sale 315000, fee 15750. orderB: ws-reg 499000, fee 24950.
-    expect(finance).toEqual({ grossSales: 814000, platformFees: 40700, refunds: 0, feeReturns: 0, net: 773300, paidOrders: 2 });
+    // Model A: orderA share gross 330750, fee 15750, net 315000; orderB gross 523950, fee 24950, net 499000.
+    expect(finance).toEqual({ grossSales: 854700, platformFees: 40700, refunds: 0, feeReturns: 0, net: 814000, paidOrders: 2 });
 
     const lines = settlementLines(db, "org-aktifkoding");
     expect(lines).toHaveLength(2);
     const lineA = lines.find((l) => l.orderId === orderA.id)!;
-    expect(lineA).toMatchObject({ sales: 315000, platformFees: 15750, refunds: 0, feeReturns: 0, net: 299250 });
+    expect(lineA).toMatchObject({ sales: 330750, platformFees: 15750, refunds: 0, feeReturns: 0, net: 315000 });
     const lineB = lines.find((l) => l.orderId === orderB.order.id)!;
-    expect(lineB).toMatchObject({ sales: 499000, platformFees: 24950, refunds: 0, feeReturns: 0, net: 474050 });
+    expect(lineB).toMatchObject({ sales: 523950, platformFees: 24950, refunds: 0, feeReturns: 0, net: 499000 });
     // org-nusalive has no paid orders beyond its p3 share of orderA
-    expect(orgFinance(db, "org-nusalive")).toEqual({ grossSales: 157500, platformFees: 7875, refunds: 0, feeReturns: 0, net: 149625, paidOrders: 1 });
+    expect(orgFinance(db, "org-nusalive")).toEqual({ grossSales: 165375, platformFees: 7875, refunds: 0, feeReturns: 0, net: 157500, paidOrders: 1 });
     // org-runid had no sales
     expect(orgFinance(db, "org-runid")).toEqual({ grossSales: 0, platformFees: 0, refunds: 0, feeReturns: 0, net: 0, paidOrders: 0 });
 
@@ -216,7 +216,8 @@ describe("organizer and platform reporting", () => {
     expect(orgOrders(db, "org-nusalive").map((o) => o.id)).toEqual([orderA.id]);
 
     const p = platformSummary(db);
-    expect(p).toMatchObject({ grossSales: 971500, feesCollected: 48575, platformRevenue: 48575, organizerNet: 922925, paidOrders: 2, ticketsIssued: 2, checkedIn: 0 });
+    expect(p).toMatchObject({ grossSales: 1020075, feesCollected: 48575, platformRevenue: 48575, organizerNet: 971500, paidOrders: 2, ticketsIssued: 2, checkedIn: 0 });
+    expect(p.platformRevenue + p.organizerNet).toBe(orderA.total + orderB.order.total);
     expect(p.users).toBeGreaterThanOrEqual(7);
   });
 

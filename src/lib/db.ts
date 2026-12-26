@@ -77,8 +77,16 @@ export function createDb(location = ":memory:", opts: { seed?: boolean } = {}): 
     db.exec("PRAGMA busy_timeout = 5000;");
   }
   db.exec(SCHEMA_SQL);
+  ensureSchemaUpgrades(db);
   if (opts.seed !== false) seedDatabase(db);
   return db;
+}
+
+function ensureSchemaUpgrades(db: AppDb) {
+  const cols = db.all<{ name: string }>("PRAGMA table_info(payments)");
+  if (cols.length > 0 && !cols.some((c) => c.name === "redirect_url")) {
+    db.exec("ALTER TABLE payments ADD COLUMN redirect_url TEXT;");
+  }
 }
 
 type Holder = { __ruangDb?: AppDb };

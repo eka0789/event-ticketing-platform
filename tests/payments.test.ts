@@ -62,7 +62,7 @@ describe("settlePaid", () => {
     const ledger = getDb().all<{ org_id: string; kind: string; amount: number }>("select org_id, kind, amount from ledger where order_id = ? order by kind", order.id);
     expect(ledger).toEqual([
       { org_id: "org-aktifkoding", kind: "platform_fee", amount: -35000 },
-      { org_id: "org-aktifkoding", kind: "sale", amount: 700000 },
+      { org_id: "org-aktifkoding", kind: "sale", amount: 735000 },
     ]);
 
     const second = settlePaid(getDb(), order.id, { provider: "manual", providerRef: `TRF-${order.id}`, amount: order.total });
@@ -95,15 +95,16 @@ describe("settlePaid", () => {
     const ledger = getDb().all<{ org_id: string; kind: string; amount: number }>("select org_id, kind, amount from ledger where order_id = ? order by org_id, kind", res.order.id);
     expect(ledger).toEqual([
       { org_id: "org-aktifkoding", kind: "platform_fee", amount: -15750 },
-      { org_id: "org-aktifkoding", kind: "sale", amount: 315000 },
+      { org_id: "org-aktifkoding", kind: "sale", amount: 330750 },
       { org_id: "org-nusalive", kind: "platform_fee", amount: -7875 },
-      { org_id: "org-nusalive", kind: "sale", amount: 157500 },
+      { org_id: "org-nusalive", kind: "sale", amount: 165375 },
     ]);
-    // organizer net sums to subtotal minus discount; fees sum to the platform fee; nothing is lost
-    const net = ledger.filter((l) => l.kind === "sale").reduce((s, l) => s + l.amount, 0);
+    // Model A (buyer-paid fee): sum(sale) === order.total; organizerNet + platformRevenue === order.total
+    const gross = ledger.filter((l) => l.kind === "sale").reduce((s, l) => s + l.amount, 0);
     const fees = ledger.filter((l) => l.kind === "platform_fee").reduce((s, l) => s + l.amount, 0);
-    expect(net).toBe(res.order.subtotal - res.order.discount);
+    expect(gross).toBe(res.order.total);
     expect(-fees).toBe(res.order.platformFee);
+    expect(gross + fees).toBe(res.order.subtotal - res.order.discount);
   });
 
   it("never resurrects an expired order: late payment is recorded for reconciliation", async () => {

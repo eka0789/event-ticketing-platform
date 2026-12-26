@@ -6,9 +6,17 @@ import { getDb } from "@/lib/db";
 import { getMemberships, hasOrgPerm, isOrgOwnerOrAdmin, isPlatformAdmin } from "@/lib/rbac";
 import { idr } from "@/lib/core";
 import { listOrgEvents, listOrgProducts } from "@/lib/catalog";
-import { listOrgMembers } from "@/lib/orgs";
+import { listEventStaff, listOrgMembers } from "@/lib/orgs";
+import { listEventAttendees } from "@/lib/tickets";
 import { orgFinance, orgOrders, settlementLines } from "@/lib/reporting";
-import { OrganizerConsole } from "@/components/OrganizerConsole";
+import {
+  OrganizerAttendeesTable,
+  OrganizerConsole,
+  OrganizerEventStaffPanel,
+  OrganizerEventStatus,
+  OrganizerProductPanel,
+  RemoveStaffButton,
+} from "@/components/OrganizerConsole";
 
 export const dynamic = "force-dynamic";
 
@@ -52,17 +60,22 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
   const canFinance = admin || hasOrgPerm(db, user.id, orgId, "finance.read");
   const canOrders = admin || hasOrgPerm(db, user.id, orgId, "reports.read") || hasOrgPerm(db, user.id, orgId, "attendees.read");
   const canAttendees = admin || hasOrgPerm(db, user.id, orgId, "attendees.read");
+  const canCatalog = admin || hasOrgPerm(db, user.id, orgId, "catalog.manage");
   const canTeam = admin || isOrgOwnerOrAdmin(db, user.id, orgId) || hasOrgPerm(db, user.id, orgId, "team.manage");
   const canEvents = admin || hasOrgPerm(db, user.id, orgId, "events.manage");
   const canCheckin = admin || hasOrgPerm(db, user.id, orgId, "checkin.validate");
-  const hasAnyDashboardSection = canFinance || canOrders || canTeam || canEvents;
+  const hasAnyDashboardSection = canFinance || canOrders || canTeam || canEvents || canCatalog;
 
   const finance = canFinance ? orgFinance(db, orgId) : null;
-  const events = canEvents || canOrders || canFinance ? listOrgEvents(orgId, db) : [];
-  const products = canEvents || canFinance ? listOrgProducts(orgId, db) : [];
+  const events = canEvents || canOrders || canFinance || canTeam || canAttendees ? listOrgEvents(orgId, db) : [];
+  const products = canCatalog || canEvents || canFinance ? listOrgProducts(orgId, db) : [];
   const orders = canOrders ? orgOrders(db, orgId) : [];
   const lines = canFinance ? settlementLines(db, orgId) : [];
   const members = canTeam ? listOrgMembers(db, orgId) : [];
+  const eventStaff = canTeam ? listEventStaff(db, orgId) : [];
+  const attendees = canAttendees
+    ? events.flatMap((e) => listEventAttendees(e.id, db).map((a) => ({ ...a, eventTitle: e.title })))
+    : [];
 
   const cards = finance ? [
     { icon: <TrendingUp size={18} aria-hidden="true" />, label: "Penjualan kotor (ledger)", value: idr(finance.grossSales), featured: false },
@@ -128,7 +141,7 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
         <div className="ruang-card" style={{ padding: 24, marginBottom: 20 }}>
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Akses terbatas ke operasional check-in</h2>
           <p className="ruang-hint" style={{ margin: "8px 0 0", fontSize: 13 }}>
-            Akun Anda tidak memiliki izin keuangan, laporan, tim, atau pengelolaan event untuk organisasi ini.
+            Akun Anda tidak memiliki izin keuangan, laporan, katalog, tim, atau pengelolaan event untuk organisasi ini.
           </p>
           {canCheckin && (
             <Link href="/checkin" className="ruang-btn ruang-btn-primary ruang-btn-sm" style={{ marginTop: 14 }}>
@@ -165,10 +178,15 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
           <div style={{ marginTop: 14, display: "grid", gap: 12 }}>
             {events.map((e) => (
               <div key={e.id} style={{ border: "1px solid #d8d8ce", borderRadius: 10, padding: 14, background: "#faf9f4" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <strong style={{ fontSize: 15, color: "#1d2925" }}><span aria-hidden="true">{e.emoji} </span>{e.title}</strong>
-                  <span style={{ fontSize: 12, color: "#525c54" }}>{e.date} · {e.city}</span>
+                  {canEvents ? (
+                    <OrganizerEventStatus eventId={e.id} initialStatus={e.status} />
+                  ) : (
+                    <span className="ruang-badge ruang-badge-neutral">{e.status}</span>
+                  )}
                 </div>
+                <div style={{ fontSize: 12, color: "#525c54", marginTop: 4 }}>{e.date} · {e.city}</div>
                 <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
                   {e.tickets.map((t) => {
                     const pct = t.quota ? Math.min(100, Math.round(((t.quota - t.remaining) / t.quota) * 100)) : 0;
@@ -185,13 +203,15 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
                     );
                   })}
                 </div>
-                <Link
-                  href={`/events/${e.slug}`}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 10, fontSize: 12, fontWeight: 700, color: "#3d5412", textDecoration: "underline", textUnderlineOffset: 3 }}
-                >
-                  Lihat halaman publik
-                  <ArrowUpRight size={13} aria-hidden="true" />
-                </Link>
+                {e.status === "published" && (
+                  <Link
+                    href={`/events/${e.slug}`}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 10, fontSize: 12, fontWeight: 700, color: "#3d5412", textDecoration: "underline", textUnderlineOffset: 3 }}
+                  >
+                    Lihat halaman publik
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                  </Link>
+                )}
               </div>
             ))}
           </div>
@@ -234,6 +254,18 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
       </div>
       )}
 
+      {canAttendees && (
+        <div style={{ marginTop: 20 }}>
+          <OrganizerAttendeesTable attendees={attendees} />
+        </div>
+      )}
+
+      {canCatalog && (
+        <div style={{ marginTop: 20 }}>
+          <OrganizerProductPanel orgId={orgId} products={products} />
+        </div>
+      )}
+
       {(canFinance || canTeam) && (
       <div className="grid lg:grid-cols-2 gap-5 mt-5">
         {canFinance && finance && (
@@ -250,7 +282,7 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
                 <thead>
                   <tr>
                     <th>Order</th>
-                    <th style={{ textAlign: "right" }}>Penjualan</th>
+                    <th style={{ textAlign: "right" }}>Bruto</th>
                     <th style={{ textAlign: "right" }}>Fee</th>
                     <th style={{ textAlign: "right" }}>Refund</th>
                     <th style={{ textAlign: "right" }}>Net</th>
@@ -291,11 +323,14 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
           <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
             {members.map((m) => (
               <div key={m.userId} style={{ border: "1px solid #d8d8ce", borderRadius: 10, padding: "12px 14px", background: "#faf9f4" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <strong style={{ fontSize: 14, color: "#1d2925" }}>{m.name}</strong>
-                  <span className={`ruang-badge ${m.role === "owner" ? "ruang-badge-accent" : "ruang-badge-neutral"}`}>
-                    {m.role}
-                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className={`ruang-badge ${m.role === "owner" ? "ruang-badge-accent" : "ruang-badge-neutral"}`}>
+                      {m.role}
+                    </span>
+                    {m.role === "staff" && <RemoveStaffButton orgId={orgId} userId={m.userId} name={m.name} />}
+                  </div>
                 </div>
                 <p style={{ margin: "4px 0 0", fontSize: 12, color: "#525c54" }}>
                   {m.email}
@@ -316,6 +351,15 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
           canEvents={canEvents}
           canTeam={canTeam}
         />
+      )}
+
+      {canTeam && (
+        <div style={{ marginTop: 20 }}>
+          <OrganizerEventStaffPanel
+            events={events.map((e) => ({ id: e.id, title: e.title }))}
+            assignments={eventStaff}
+          />
+        </div>
       )}
     </div>
   );
