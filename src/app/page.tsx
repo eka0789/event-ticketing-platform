@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, Compass, Menu, Sparkles, Ticket } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Compass, Ticket } from "lucide-react";
 import { EventExplorer, EventSearchPanel } from "./ui/event-explorer";
 
 const events = [
@@ -13,28 +13,151 @@ const categories = ["All events", "Music", "Art & culture", "Food & drink", "Nig
 
 export default function Home() {
   return (
-    <main>
-      <div className="announcement"><Sparkles size={14} /> GOOD PLANS, GOOD PEOPLE. <span>Find your next thing.</span> <ArrowRight size={14} /></div>
-      <header className="nav wrap">
-        <Link className="brand" href="/" aria-label="Ruang home"><span className="brand-mark">r.</span>ruang<span className="brand-period">/</span></Link>
-        <nav className="nav-links" aria-label="Main navigation"><a href="#discover">Discover</a><a href="#how-it-works">How it works</a><a href="#organizers">For organizers</a></nav>
-        <div className="nav-actions"><details className="mobile-menu"><summary aria-label="Open menu"><Menu size={20} /></summary><div className="mobile-panel"><a href="#discover">Discover</a><a href="#how-it-works">How it works</a><a href="#organizers">For organizers</a><a href="#sign-in">Sign in</a></div></details><Link className="login-link" href="#sign-in">Sign in</Link><Link className="button button-dark button-small" href="#discover">Find an event <ArrowUpRight size={15} /></Link></div>
-      </header>
+    <>
+      <div className="announcement">
+        <Ticket size={14} aria-hidden="true" />
+        <span>Jadwal baru hadir minggu ini.</span>
+        <Link href="/events" style={{ textDecoration: "underline", textUnderlineOffset: 3 }}>Lihat katalog tiket</Link>
+      </div>
 
       <section className="hero wrap">
-        <div className="hero-copy"><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CITY, IN GOOD COMPANY</p><h1>Make room<br />for <span>something</span><br />good.</h1><p className="hero-description">A little more living, a little less scrolling. Find your people at the things happening around you.</p><a className="text-link" href="#discover">Explore what’s on <ArrowDown size={16} /></a><div className="hero-note"><span className="note-avatars"><i>R</i><i>A</i><i>M</i></span><span>Good company is<br /><strong>closer than you think.</strong></span></div></div>
-        <div className="hero-art" aria-label="Illustration for discovering local events"><div className="art-sun" /><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-label label-top"><span>THE WEEKEND,</span><strong>well spent.</strong></div><div className="art-sticker"><span>OUT<br />THERE</span><ArrowUpRight size={20} /></div><div className="art-ticket"><span className="ticket-notch left" /><span className="ticket-notch right" /><span className="ticket-kicker">A GOOD PLAN</span><strong>See you<br />out there.</strong><span className="ticket-rule" /><span className="ticket-meta"><span>JAKARTA, ID</span><span>ANY DAY →</span></span></div><div className="art-flower flower-one">✳</div><div className="art-flower flower-two">✳</div><div className="art-caption"><span>01 / 04</span><span>JAKARTA · ID</span></div></div>
+        <div className="hero-copy">
+          <p className="eyebrow">
+            <span className="eyebrow-dot" aria-hidden="true" />
+            YOUR CITY, IN GOOD COMPANY
+          </p>
+          <h1>
+            Make room
+            <br />
+            for <span>something</span>
+            <br />
+            good.
+          </h1>
+          <p className="hero-description">
+            Kurangi waktu scroll, perbanyak rencana nyata. Temukan event lokal, simpan tiket QR resmi, dan hadir bersama orang-orang Anda.
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 18, marginTop: 22 }}>
+            <Link className="button button-dark" href="/events">
+              Lihat semua event
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </Link>
+            <a className="text-link" style={{ marginTop: 0 }} href="#discover">
+              Jelajahi pilihan
+              <ArrowDown size={16} aria-hidden="true" />
+            </a>
+          </div>
+          <div className="hero-note">
+            <span className="note-avatars" aria-hidden="true"><i>R</i><i>A</i><i>M</i></span>
+            <span>Tiket QR terverifikasi &amp; inventori real-time.<br /><strong>Checkout dengan harga resmi server.</strong></span>
+          </div>
+        </div>
+
+        <div className="hero-art" aria-label="Ilustrasi kartu tiket Ruang">
+          <div className="art-sun" aria-hidden="true" />
+          <div className="art-orbit orbit-one" aria-hidden="true" />
+          <div className="art-orbit orbit-two" aria-hidden="true" />
+          <div className="art-label label-top">
+            <span>THE WEEKEND,</span>
+            <strong>well spent.</strong>
+          </div>
+          <div className="art-sticker" aria-hidden="true">
+            <span>OUT<br />THERE</span>
+            <ArrowUpRight size={18} />
+          </div>
+          <div className="art-ticket">
+            <span className="ticket-notch left" aria-hidden="true" />
+            <span className="ticket-notch right" aria-hidden="true" />
+            <span className="ticket-kicker">A GOOD PLAN</span>
+            <strong>See you<br />out there.</strong>
+            <span className="ticket-rule" aria-hidden="true" />
+            <span className="ticket-meta"><span>JAKARTA, ID</span><span>QR PASS</span></span>
+          </div>
+          <div className="art-flower flower-one" aria-hidden="true">✳</div>
+          <div className="art-flower flower-two" aria-hidden="true">✳</div>
+          <div className="art-caption"><span>01 / 04</span><span>JAKARTA · ID</span></div>
+        </div>
       </section>
 
-      <section className="search-section wrap" aria-label="Search events"><EventSearchPanel /><div className="search-foot"><span><span className="live-dot" /> A few good things, right around the corner</span><span>Made for real life, right here.</span></div></section>
+      <section className="search-section wrap" aria-label="Pencarian event">
+        <EventSearchPanel />
+        <div className="search-foot">
+          <span><span className="live-dot" aria-hidden="true" /> Filter langsung berdasarkan kategori atau kata kunci</span>
+          <span>Tekan Ctrl/Cmd + K untuk fokus ke pencarian.</span>
+        </div>
+      </section>
 
-      <section className="discover wrap" id="discover"><div className="section-heading"><div><p className="eyebrow">A GOOD PLACE TO START</p><h2>Plans worth <span>leaving home for.</span></h2></div><Link className="text-link all-events" href="#event-list">See all events <ArrowRight size={16} /></Link></div><EventExplorer categories={categories} events={events} /></section>
+      <section className="discover wrap" id="discover">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">PILIHAN MINGGU INI</p>
+            <h2>Plans worth <span>leaving home for.</span></h2>
+          </div>
+          <Link className="text-link all-events" href="/events">
+            Buka katalog lengkap
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+        <EventExplorer categories={categories} events={events} />
+      </section>
 
-      <section className="editorial wrap" id="how-it-works"><div className="editorial-card"><div className="editorial-top"><span>THE RUANG WAY / 001</span><ArrowUpRight size={18} /></div><div className="editorial-word">Make<br /><em>the</em> moment.</div><div className="editorial-bottom"><span>Plans come and go.<br />The stories stick around.</span><span className="editorial-squiggle">↗</span></div></div><div className="editorial-copy"><p className="eyebrow"><span className="eyebrow-dot" /> A LITTLE MORE HUMAN</p><h2>Less “we should”.<br /><span>More “remember when?”</span></h2><p>Ruang brings the good stuff in your city together, so making a plan is the easy part. Pick a thing. Bring your people. Let the rest happen.</p><div className="editorial-points"><div><span className="point-icon"><Compass size={19} /></span><span><strong>Find your kind of thing</strong><small>Small hangs, big nights, new corners of town.</small></span><ArrowRight size={16} /></div><div><span className="point-icon"><Ticket size={19} /></span><span><strong>Get in, without the fuss</strong><small>Your plans and tickets, all in one place.</small></span><ArrowRight size={16} /></div></div><Link className="button button-dark" href="#discover">Find your next thing <ArrowUpRight size={15} /></Link></div></section>
+      <section className="editorial wrap" id="how-it-works">
+        <div className="editorial-card">
+          <div className="editorial-top">
+            <span>THE RUANG WAY / 001</span>
+            <ArrowUpRight size={18} aria-hidden="true" />
+          </div>
+          <div className="editorial-word">Make<br /><em>the</em> moment.</div>
+          <div className="editorial-bottom">
+            <span>Rencana datang dan pergi.<br />Ceritanya bertahan lebih lama.</span>
+            <span aria-hidden="true">↗</span>
+          </div>
+        </div>
 
-      <section className="organizer wrap" id="organizers"><div className="organizer-line" /><p className="eyebrow">FOR THE PEOPLE MAKING IT HAPPEN</p><div className="organizer-row"><h2>You make the good stuff.<br /><span>We’ll help it find its people.</span></h2><Link className="button button-outline" href="mailto:hello@ruang.events">Meet Ruang for organizers <ArrowUpRight size={15} /></Link></div></section>
+        <div className="editorial-copy">
+          <p className="eyebrow">
+            <span className="eyebrow-dot" aria-hidden="true" />
+            SATU ALUR TERPADU
+          </p>
+          <h2>Less “we should”.<br /><span>More “remember when?”</span></h2>
+          <p>
+            Ruang menyatukan pencarian acara, pembelian tiket &amp; merchandise, dompet QR pribadi, dan validasi check-in per event dalam satu aplikasi.
+          </p>
+          <div className="editorial-points">
+            <div>
+              <span className="point-icon" aria-hidden="true"><Compass size={19} /></span>
+              <span>
+                <strong>Temukan acara yang pas</strong>
+                <small>Saring berdasarkan kategori, kota, dan stok tiket yang tersedia.</small>
+              </span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </div>
+            <div>
+              <span className="point-icon" aria-hidden="true"><Ticket size={19} /></span>
+              <span>
+                <strong>Masuk dengan satu QR unik</strong>
+                <small>Hanya pemilik akun yang dapat melihat token; validasi satu kali di pintu masuk.</small>
+              </span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </div>
+          </div>
+          <Link className="button button-dark" href="/events">
+            Mulai cari event
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
 
-      <footer className="footer wrap"><Link className="brand" href="/" aria-label="Ruang home"><span className="brand-mark">r.</span>ruang<span className="brand-period">/</span></Link><span>More living, together. © 2026 Ruang.</span><div><Link href="/events">Beli Tiket</Link><Link href="/products">Merchandise</Link><Link href="/tickets">Dompet Tiket</Link><Link href="/organizer">Organizer</Link><Link href="/admin">Admin</Link><Link href="/checkin">Check-in</Link></div></footer>
-    </main>
+      <section className="organizer wrap" id="organizers">
+        <div className="organizer-line" />
+        <p className="eyebrow">UNTUK PENYELENGGARA EVENT</p>
+        <div className="organizer-row">
+          <h2>You make the good stuff.<br /><span>We’ll help it find its people.</span></h2>
+          <Link className="button button-outline" href="/organizer">
+            Buka Dashboard Organizer
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+    </>
   );
 }

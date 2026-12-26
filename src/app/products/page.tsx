@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Package } from "lucide-react";
 import { listProducts } from "@/lib/catalog";
 import { idr } from "@/lib/core";
 import { ProductBuy } from "@/components/CartClient";
@@ -9,24 +11,89 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const products = listProducts();
   const cats = [...new Set(products.map((p) => p.category))];
   const list = products.filter((p) => !cat || p.category === cat);
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10">
-      <h1 className="text-3xl font-extrabold">Merchandise & Produk</h1>
-      <p className="text-slate-500 mt-1">Resmi dari organizer. Bisa dibeli bersama tiket dalam satu checkout.</p>
-      <form className="mt-5 flex gap-2">
-        <select name="cat" defaultValue={cat} className="border bg-white rounded-full px-3 py-2"><option value="">Semua kategori</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
-        <button className="bg-indigo-600 text-white px-5 py-2 rounded-full font-semibold">Filter</button>
+    <div className="ruang-page">
+      <header className="ruang-page-header">
+        <div>
+          <p className="ruang-kicker">Merchandise resmi</p>
+          <h1 className="ruang-title">Merchandise &amp; <span>Produk</span></h1>
+          <p className="ruang-subtitle">
+            Produk resmi dari organizer. Dapat digabung dengan tiket dalam satu transaksi checkout.
+          </p>
+        </div>
+        <span className="ruang-badge ruang-badge-neutral tabular-nums">
+          {list.length} produk
+        </span>
+      </header>
+
+      <form className="ruang-card" style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: 14, marginBottom: 24, alignItems: "center" }}>
+        <label style={{ minWidth: 200, flex: "0 1 280px" }}>
+          <span className="sr-only">Filter kategori produk</span>
+          <select name="cat" defaultValue={cat} className="ruang-select">
+            <option value="">Semua kategori</option>
+            {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="ruang-btn ruang-btn-primary">Filter</button>
+        {cat && (
+          <Link href="/products" className="ruang-btn ruang-btn-outline">Reset</Link>
+        )}
       </form>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
-        {list.map((p) => (
-          <div key={p.id} className="bg-white border rounded-3xl p-6">
-            <div className="text-6xl text-center">{p.emoji}</div>
-            <span className="text-xs font-bold bg-amber-50 text-amber-700 px-2 py-1 rounded-full mt-3 inline-block">{p.category}</span>
-            <h3 className="font-bold mt-2">{p.name}</h3><p className="text-sm text-slate-500">{p.desc}</p>
-            <div className="flex justify-between items-center mt-4"><b className="text-indigo-600">{idr(p.price)}</b><span className="text-xs text-slate-500">Stok {p.available.toLocaleString("id-ID")}</span></div>
-            <div className="mt-3">{p.available > 0 ? <ProductBuy p={p} /> : <span className="text-sm text-slate-400 font-semibold">Stok habis</span>}</div>
-          </div>))}
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        {list.map((p) => {
+          const outOfStock = p.available <= 0;
+          return (
+            <article key={p.id} className="ruang-card ruang-reveal" style={{ display: "flex", flexDirection: "column" }}>
+              <div
+                style={{
+                  height: 140,
+                  borderRadius: 10,
+                  background: "#f2f1e8",
+                  border: "1px solid #d8d8ce",
+                  display: "grid",
+                  placeItems: "center",
+                  fontSize: 54,
+                  marginBottom: 14,
+                }}
+                aria-hidden="true"
+              >
+                {p.emoji}
+              </div>
+              <div>
+                <span className="ruang-badge ruang-badge-warning">{p.category}</span>
+                <h2 style={{ margin: "10px 0 6px", fontSize: 17, fontWeight: 700, color: "#1d2925" }}>{p.name}</h2>
+                <p style={{ margin: 0, fontSize: 13, color: "#525c54", lineHeight: 1.55 }}>{p.desc}</p>
+              </div>
+              <div style={{ marginTop: "auto", paddingTop: 16 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 12, borderTop: "1px solid #d8d8ce", marginBottom: 12 }}>
+                  <strong className="tabular-nums" style={{ fontSize: 17, color: "#1d2925" }}>{idr(p.price)}</strong>
+                  <span className={`ruang-badge tabular-nums ${outOfStock ? "ruang-badge-danger" : "ruang-badge-neutral"}`}>
+                    {outOfStock ? "Habis" : `Stok ${p.available.toLocaleString("id-ID")}`}
+                  </span>
+                </div>
+                {outOfStock ? (
+                  <button type="button" disabled className="ruang-btn ruang-btn-outline" style={{ width: "100%" }}>
+                    Stok habis
+                  </button>
+                ) : (
+                  <ProductBuy p={p} />
+                )}
+              </div>
+            </article>
+          );
+        })}
       </div>
+
+      {!list.length && (
+        <div className="ruang-empty" style={{ marginTop: 24 }}>
+          <span className="ruang-empty-icon" aria-hidden="true"><Package size={20} /></span>
+          <strong style={{ fontSize: 16 }}>Belum ada produk di kategori ini</strong>
+          <p style={{ margin: 0, fontSize: 14, color: "#525c54" }}>Pilih kategori lain untuk melihat merchandise yang tersedia.</p>
+          <Link href="/products" className="ruang-btn ruang-btn-outline">Lihat semua produk</Link>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,35 +1,106 @@
 "use client";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AlertCircle } from "lucide-react";
 
 export default function SignUpPage() {
   const router = useRouter();
-  const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [organizer, setOrganizer] = useState(false);
-  const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError("");
+    e.preventDefault();
+    setBusy(true);
+    setError("");
     try {
-      const res = await fetch("/api/auth/sign-up", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, password, organizer }) });
+      const res = await fetch("/api/auth/sign-up", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password, organizer }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error?.message ?? "Pendaftaran gagal");
       router.push(organizer ? "/organizer" : "/events");
-    } catch (err) { setError(err instanceof Error ? err.message : "Pendaftaran gagal"); } finally { setBusy(false); }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Pendaftaran gagal");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 py-12">
-      <form onSubmit={submit} className="bg-white border rounded-3xl p-7 space-y-4">
-        <h1 className="text-2xl font-extrabold">Buat akun Ruang</h1>
-        <label className="block text-sm font-semibold">Nama lengkap<input required minLength={2} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full border rounded-xl px-3 py-2.5" /></label>
-        <label className="block text-sm font-semibold">Email<input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full border rounded-xl px-3 py-2.5" /></label>
-        <label className="block text-sm font-semibold">Kata sandi<input required type="password" minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full border rounded-xl px-3 py-2.5" placeholder="Minimal 8 karakter, huruf dan angka" /></label>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={organizer} onChange={(e) => setOrganizer(e.target.checked)} className="mt-1" /><span><b>Daftar sebagai organizer</b><br /><span className="text-slate-500">Membuat organisasi baru yang Anda miliki, lengkap dengan dashboard, event, dan staff.</span></span></label>
-        {error && <p role="alert" className="bg-red-50 text-red-700 rounded-xl p-3 text-sm">{error}</p>}
-        <button disabled={busy} className="w-full bg-slate-900 disabled:opacity-50 text-white py-3 rounded-full font-bold">{busy ? "Mendaftarkan..." : "Daftar"}</button>
-        <p className="text-sm text-slate-500 text-center">Sudah punya akun? <Link href="/sign-in" className="text-indigo-600 font-semibold">Masuk</Link></p>
+    <div className="ruang-page-auth">
+      <form onSubmit={submit} className="ruang-card" style={{ padding: 28, display: "grid", gap: 16 }}>
+        <div>
+          <p className="ruang-kicker">Mulai di Ruang</p>
+          <h1 className="ruang-title" style={{ fontSize: 28 }}>Buat akun Ruang</h1>
+          <p className="ruang-subtitle" style={{ fontSize: 13 }}>
+            Satu akun untuk menyimpan tiket QR, melakukan checkout, atau mengelola event Anda sendiri.
+          </p>
+        </div>
+
+        <label className="ruang-label">
+          Nama lengkap
+          <input required minLength={2} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className="ruang-input" placeholder="Nama sesuai identitas" />
+        </label>
+
+        <label className="ruang-label">
+          Email
+          <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="ruang-input" placeholder="nama@email.com" />
+        </label>
+
+        <label className="ruang-label">
+          Kata sandi
+          <input
+            required
+            type="password"
+            minLength={8}
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="ruang-input"
+            placeholder="Minimal 8 karakter, huruf dan angka"
+          />
+        </label>
+
+        <label className="ruang-perm-card">
+          <input
+            type="checkbox"
+            checked={organizer}
+            onChange={(e) => setOrganizer(e.target.checked)}
+            style={{ marginTop: 3, width: 16, height: 16, accentColor: "#1d2925", flexShrink: 0 }}
+          />
+          <span>
+            <strong style={{ display: "block", fontSize: 13, color: "#1d2925" }}>Daftar sebagai organizer</strong>
+            <span className="ruang-hint">
+              Membuat organisasi baru milik Anda lengkap dengan dashboard, manajemen event, dan tim staff.
+            </span>
+          </span>
+        </label>
+
+        {error && (
+          <div role="alert" className="ruang-alert ruang-alert-error">
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <button type="submit" disabled={busy} className="ruang-btn ruang-btn-primary" style={{ width: "100%" }}>
+          {busy ? "Mendaftarkan..." : "Buat akun"}
+        </button>
+
+        <p style={{ margin: 0, fontSize: 13, color: "#525c54", textAlign: "center" }}>
+          Sudah punya akun?{" "}
+          <Link href="/sign-in" style={{ color: "#1d2925", fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 3 }}>
+            Masuk
+          </Link>
+        </p>
       </form>
     </div>
   );

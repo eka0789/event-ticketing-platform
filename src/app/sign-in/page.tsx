@@ -1,38 +1,115 @@
 "use client";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AlertCircle } from "lucide-react";
+
+const DEMO_ACCOUNTS = [
+  { role: "Admin", email: "admin@ruang.local", pass: "Admin#2026" },
+  { role: "Owner", email: "owner@ruang.local", pass: "Owner#2026" },
+  { role: "Staff", email: "staff@ruang.local", pass: "Staff#2026" },
+  { role: "Customer", email: "customer@ruang.local", pass: "Customer#2026" },
+];
 
 export default function SignInPage() {
   const router = useRouter();
-  const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
-  const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError("");
+    e.preventDefault();
+    setBusy(true);
+    setError("");
     try {
-      const res = await fetch("/api/auth/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+      const res = await fetch("/api/auth/sign-in", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error?.message ?? "Masuk gagal");
       const me = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({}));
       if (me.user?.isPlatformAdmin) router.push("/admin");
       else if ((me.memberships ?? []).length) router.push("/organizer");
       else router.push("/tickets");
-    } catch (err) { setError(err instanceof Error ? err.message : "Masuk gagal"); } finally { setBusy(false); }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Masuk gagal");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 py-12">
-      <form onSubmit={submit} className="bg-white border rounded-3xl p-7 space-y-4">
-        <h1 className="text-2xl font-extrabold">Masuk ke Ruang</h1>
-        <p className="text-sm text-slate-500">Gunakan akun yang sudah terdaftar untuk checkout, dompet tiket, atau dashboard organizer.</p>
-        <label className="block text-sm font-semibold">Email<input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full border rounded-xl px-3 py-2.5" placeholder="nama@email.com" /></label>
-        <label className="block text-sm font-semibold">Kata sandi<input required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full border rounded-xl px-3 py-2.5" /></label>
-        {error && <p role="alert" className="bg-red-50 text-red-700 rounded-xl p-3 text-sm">{error}</p>}
-        <button disabled={busy} className="w-full bg-indigo-600 disabled:opacity-50 text-white py-3 rounded-full font-bold">{busy ? "Memeriksa..." : "Masuk"}</button>
-        <p className="text-sm text-slate-500 text-center">Belum punya akun? <Link href="/sign-up" className="text-indigo-600 font-semibold">Daftar</Link></p>
+    <div className="ruang-page-auth">
+      <form onSubmit={submit} className="ruang-card" style={{ padding: 28, display: "grid", gap: 16 }}>
+        <div>
+          <p className="ruang-kicker">Akun Ruang</p>
+          <h1 className="ruang-title" style={{ fontSize: 28 }}>Masuk ke Ruang</h1>
+          <p className="ruang-subtitle" style={{ fontSize: 13 }}>
+            Gunakan akun terdaftar untuk checkout, melihat dompet tiket, atau mengelola dashboard organizer.
+          </p>
+        </div>
+
+        <label className="ruang-label">
+          Email
+          <input
+            required
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="ruang-input"
+            placeholder="nama@email.com"
+          />
+        </label>
+
+        <label className="ruang-label">
+          Kata sandi
+          <input
+            required
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="ruang-input"
+          />
+        </label>
+
+        {error && (
+          <div role="alert" className="ruang-alert ruang-alert-error">
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <button type="submit" disabled={busy} className="ruang-btn ruang-btn-primary" style={{ width: "100%" }}>
+          {busy ? "Memeriksa..." : "Masuk"}
+        </button>
+
+        <p style={{ margin: 0, fontSize: 13, color: "#525c54", textAlign: "center" }}>
+          Belum punya akun?{" "}
+          <Link href="/sign-up" style={{ color: "#1d2925", fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 3 }}>
+            Daftar akun baru
+          </Link>
+        </p>
       </form>
-      <p className="text-xs text-slate-400 mt-5 text-center leading-relaxed">Akun demo lokal (mode pengembangan): admin@ruang.local / Admin#2026 · owner@ruang.local / Owner#2026 · staff@ruang.local / Staff#2026 · customer@ruang.local / Customer#2026</p>
+
+      <div className="ruang-card" style={{ marginTop: 16, padding: 16, background: "#f2f1e8" }}>
+        <p style={{ margin: "0 0 10px", fontSize: 12, fontWeight: 700, color: "#1d2925" }}>
+          Akun demo lokal (khusus pengembangan)
+        </p>
+        <div style={{ display: "grid", gap: 8 }}>
+          {DEMO_ACCOUNTS.map((acc) => (
+            <div key={acc.role} style={{ display: "grid", gridTemplateColumns: "72px minmax(0, 1fr)", alignItems: "center", gap: 8, fontSize: 12, color: "#3c463e" }}>
+              <strong>{acc.role}</strong>
+              <span className="ruang-code" style={{ overflowWrap: "anywhere" }}>{acc.email} / {acc.pass}</span>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

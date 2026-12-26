@@ -3,15 +3,10 @@
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import {
-  supabaseSignInSchema,
-  supabaseSignUpSchema,
-} from "@/lib/supabase/auth";
+import { AlertCircle, CheckCircle2, RefreshCw } from "lucide-react";
+import { supabaseSignInSchema, supabaseSignUpSchema } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/client";
-import {
-  invokeEventSummary,
-  type EventSummaryResponse,
-} from "@/lib/supabase/functions";
+import { invokeEventSummary, type EventSummaryResponse } from "@/lib/supabase/functions";
 import {
   subscribeToCatalogChanges,
   type CatalogRealtimeEvent,
@@ -55,57 +50,6 @@ interface ProfileRow {
   created_at: string;
 }
 
-const cardStyle = {
-  background: "#ffffff",
-  border: "1px solid #deded5",
-  borderRadius: 10,
-  padding: 20,
-} as const;
-
-const buttonPrimaryStyle = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minHeight: 40,
-  padding: "0 16px",
-  borderRadius: 6,
-  border: "1px solid #1d2925",
-  background: "#1d2925",
-  color: "#f7f6f0",
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: "pointer",
-} as const;
-
-const buttonSecondaryStyle = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minHeight: 40,
-  padding: "0 14px",
-  borderRadius: 6,
-  border: "1px solid #b7beae",
-  background: "#f7f6f0",
-  color: "#1d2925",
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: "pointer",
-} as const;
-
-const inputStyle = {
-  width: "100%",
-  minHeight: 40,
-  padding: "0 12px",
-  borderRadius: 6,
-  border: "1px solid #bfc4b9",
-  background: "#ffffff",
-  color: "#1d2925",
-  fontSize: 13,
-} as const;
-
-const focusRingClass =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d2925] disabled:cursor-not-allowed disabled:opacity-60";
-
 function formatFileSize(bytes: number | null): string {
   if (bytes === null) return "Ukuran tidak diketahui";
   if (bytes < 1024) return `${bytes} B`;
@@ -120,20 +64,15 @@ export default function SupabaseWorkspaceDemo() {
     } catch (err) {
       return {
         supabase: null,
-        initError:
-          err instanceof Error
-            ? err.message
-            : "Gagal menginisialisasi client Supabase.",
+        initError: err instanceof Error ? err.message : "Gagal menginisialisasi client Supabase.",
       };
     }
   }, []);
 
-  // 1. Database health state
   const [healthLoading, setHealthLoading] = useState(true);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
-  // 2. Auth state
   const [authMode, setAuthMode] = useState<"sign_in" | "sign_up">("sign_in");
   const [authName, setAuthName] = useState("");
   const [authEmail, setAuthEmail] = useState("");
@@ -144,7 +83,6 @@ export default function SupabaseWorkspaceDemo() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
 
-  // 3. Storage state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [mediaItems, setMediaItems] = useState<StoredEventMediaItem[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
@@ -152,14 +90,9 @@ export default function SupabaseWorkspaceDemo() {
   const [storageError, setStorageError] = useState<string | null>(null);
   const [storageMessage, setStorageMessage] = useState<string | null>(null);
 
-  // 4. Realtime state
-  const [realtimeStatus, setRealtimeStatus] =
-    useState<RealtimeConnectionStatus>("CONNECTING");
-  const [realtimeEvents, setRealtimeEvents] = useState<CatalogRealtimeEvent[]>(
-    []
-  );
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>("CONNECTING");
+  const [realtimeEvents, setRealtimeEvents] = useState<CatalogRealtimeEvent[]>([]);
 
-  // 5. Edge Function state
   const [fnLoading, setFnLoading] = useState(false);
   const [fnResult, setFnResult] = useState<EventSummaryResponse | null>(null);
   const [fnError, setFnError] = useState<string | null>(null);
@@ -168,21 +101,15 @@ export default function SupabaseWorkspaceDemo() {
     setHealthLoading(true);
     setHealthError(null);
     try {
-      const response = await fetch("/api/supabase/health", {
-        cache: "no-store",
-      });
+      const response = await fetch("/api/supabase/health", { cache: "no-store" });
       const data = (await response.json()) as HealthResponse;
       setHealth(data);
       if (!response.ok || !data.connected) {
-        setHealthError(
-          data.error ?? "Database Supabase belum siap atau migrasi belum di-push."
-        );
+        setHealthError(data.error ?? "Database Supabase belum siap atau migrasi belum di-push.");
       }
     } catch (err) {
       setHealth(null);
-      setHealthError(
-        err instanceof Error ? err.message : "Gagal memeriksa koneksi database."
-      );
+      setHealthError(err instanceof Error ? err.message : "Gagal memeriksa koneksi database.");
     } finally {
       setHealthLoading(false);
     }
@@ -210,9 +137,7 @@ export default function SupabaseWorkspaceDemo() {
         const items = await listUserEventMedia(supabase, userId);
         setMediaItems(items);
       } catch (err) {
-        setStorageError(
-          err instanceof Error ? err.message : "Gagal memuat file media."
-        );
+        setStorageError(err instanceof Error ? err.message : "Gagal memuat file media.");
       } finally {
         setMediaLoading(false);
       }
@@ -228,9 +153,7 @@ export default function SupabaseWorkspaceDemo() {
         if (!active) return;
         setHealth(data);
         if (!response.ok || !data.connected) {
-          setHealthError(
-            data.error ?? "Database Supabase belum siap atau migrasi belum di-push."
-          );
+          setHealthError(data.error ?? "Database Supabase belum siap atau migrasi belum di-push.");
         } else {
           setHealthError(null);
         }
@@ -238,9 +161,7 @@ export default function SupabaseWorkspaceDemo() {
       .catch((err: unknown) => {
         if (!active) return;
         setHealth(null);
-        setHealthError(
-          err instanceof Error ? err.message : "Gagal memeriksa koneksi database."
-        );
+        setHealthError(err instanceof Error ? err.message : "Gagal memeriksa koneksi database.");
       })
       .finally(() => {
         if (!active) return;
@@ -264,20 +185,18 @@ export default function SupabaseWorkspaceDemo() {
       }
     });
 
-    const { data: subscription } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        if (!active) return;
-        const user = session?.user ?? null;
-        setAuthUser(user);
-        if (user) {
-          void loadProfile(user.id);
-          void loadMedia(user.id);
-        } else {
-          setProfile(null);
-          setMediaItems([]);
-        }
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      const user = session?.user ?? null;
+      setAuthUser(user);
+      if (user) {
+        void loadProfile(user.id);
+        void loadMedia(user.id);
+      } else {
+        setProfile(null);
+        setMediaItems([]);
       }
-    );
+    });
 
     return () => {
       active = false;
@@ -308,10 +227,7 @@ export default function SupabaseWorkspaceDemo() {
 
     try {
       if (authMode === "sign_in") {
-        const parsed = supabaseSignInSchema.safeParse({
-          email: authEmail,
-          password: authPassword,
-        });
+        const parsed = supabaseSignInSchema.safeParse({ email: authEmail, password: authPassword });
         if (!parsed.success) {
           setAuthError(parsed.error.issues[0]?.message ?? "Input tidak valid.");
           return;
@@ -347,13 +263,9 @@ export default function SupabaseWorkspaceDemo() {
         }
         setAuthPassword("");
         if (data.session) {
-          setAuthMessage(
-            "Akun berhasil dibuat dan sesi aktif. Profil dibuat otomatis oleh trigger database."
-          );
+          setAuthMessage("Akun berhasil dibuat dan sesi aktif. Profil dibuat otomatis oleh trigger database.");
         } else {
-          setAuthMessage(
-            "Pendaftaran berhasil. Periksa email Anda untuk konfirmasi sebelum masuk."
-          );
+          setAuthMessage("Pendaftaran berhasil. Periksa email Anda untuk konfirmasi sebelum masuk.");
         }
       }
     } finally {
@@ -378,9 +290,7 @@ export default function SupabaseWorkspaceDemo() {
     }
   }
 
-  async function handleUploadChange(
-    event: React.ChangeEvent<HTMLInputElement>
-  ) {
+  async function handleUploadChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file || !supabase || !authUser) return;
 
@@ -400,9 +310,7 @@ export default function SupabaseWorkspaceDemo() {
       setStorageMessage(`Berhasil mengunggah "${file.name}".`);
       await loadMedia(authUser.id);
     } catch (err) {
-      setStorageError(
-        err instanceof Error ? err.message : "Gagal mengunggah gambar."
-      );
+      setStorageError(err instanceof Error ? err.message : "Gagal mengunggah gambar.");
     } finally {
       setUploading(false);
       event.target.value = "";
@@ -418,9 +326,7 @@ export default function SupabaseWorkspaceDemo() {
       setStorageMessage(`File "${item.name}" dihapus.`);
       await loadMedia(authUser.id);
     } catch (err) {
-      setStorageError(
-        err instanceof Error ? err.message : "Gagal menghapus file."
-      );
+      setStorageError(err instanceof Error ? err.message : "Gagal menghapus file.");
     }
   }
 
@@ -433,30 +339,34 @@ export default function SupabaseWorkspaceDemo() {
       setFnResult(result);
     } catch (err) {
       setFnResult(null);
-      setFnError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memanggil Edge Function event-summary."
-      );
+      setFnError(err instanceof Error ? err.message : "Gagal memanggil Edge Function event-summary.");
     } finally {
       setFnLoading(false);
     }
   }
 
-  const realtimeBadgeColors =
+  const realtimeBadgeClass =
     realtimeStatus === "SUBSCRIBED"
-      ? { bg: "#d8f36a", fg: "#1d2925", label: "Terhubung (Live)" }
+      ? "ruang-badge ruang-badge-accent"
       : realtimeStatus === "CONNECTING"
-        ? { bg: "#ecece3", fg: "#1d2925", label: "Menghubungkan..." }
-        : { bg: "#fde8e4", fg: "#8f2d1b", label: realtimeStatus };
+        ? "ruang-badge ruang-badge-neutral"
+        : "ruang-badge ruang-badge-danger";
+
+  const realtimeLabel =
+    realtimeStatus === "SUBSCRIBED"
+      ? "Terhubung (Live)"
+      : realtimeStatus === "CONNECTING"
+        ? "Menghubungkan..."
+        : realtimeStatus;
 
   if (initError) {
     return (
-      <div style={{ ...cardStyle, borderColor: "#c94a34", background: "#fff5f3" }}>
-        <h2 style={{ margin: "0 0 8px", fontSize: 18, color: "#7a2315" }}>
-          Konfigurasi Supabase belum lengkap
-        </h2>
-        <p style={{ margin: 0, fontSize: 14, color: "#4d1b13" }}>{initError}</p>
+      <div role="alert" className="ruang-alert ruang-alert-error">
+        <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+        <div>
+          <strong>Konfigurasi Supabase belum lengkap</strong>
+          <div style={{ marginTop: 4 }}>{initError}</div>
+        </div>
       </div>
     );
   }
@@ -464,103 +374,52 @@ export default function SupabaseWorkspaceDemo() {
   return (
     <div style={{ display: "grid", gap: 20 }}>
       {/* 1. Database */}
-      <section aria-labelledby="sb-db-heading" style={cardStyle}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 12,
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
+      <section aria-labelledby="sb-db-heading" className="ruang-card ruang-reveal">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
           <div>
-            <h2 id="sb-db-heading" style={{ margin: 0, fontSize: 18 }}>
-              1. Database (Postgres + RLS)
-            </h2>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#4f5951" }}>
-              Pemeriksaan read-only lewat <code>/api/supabase/health</code>{" "}
-              menggunakan <code>createClient()</code> server.
+            <h2 id="sb-db-heading" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>1. Database (Postgres + RLS)</h2>
+            <p className="ruang-hint" style={{ margin: "4px 0 0" }}>
+              Pemeriksaan read-only lewat <span className="ruang-code">/api/supabase/health</span> menggunakan{" "}
+              <span className="ruang-code">createClient()</span> server.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadHealth()}
-            disabled={healthLoading}
-            className={focusRingClass}
-            style={buttonSecondaryStyle}
-          >
-            {healthLoading ? "Memeriksa..." : "Cek Ulang Koneksi"}
+          <button type="button" onClick={() => void loadHealth()} disabled={healthLoading} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+            <RefreshCw size={14} aria-hidden="true" />
+            {healthLoading ? "Memeriksa..." : "Cek Ulang"}
           </button>
         </div>
 
         {healthLoading ? (
-          <p style={{ margin: 0, fontSize: 13, color: "#4f5951" }}>
-            Memuat status database Supabase...
-          </p>
+          <div className="ruang-skeleton" style={{ height: 42 }} role="status" aria-label="Memuat status database Supabase" />
         ) : healthError ? (
-          <div
-            role="alert"
-            style={{
-              padding: 12,
-              borderRadius: 6,
-              background: "#fff5f3",
-              border: "1px solid #e6b8af",
-              color: "#7a2315",
-              fontSize: 13,
-            }}
-          >
-            <strong>Belum terhubung ke tabel katalog:</strong> {healthError}
+          <div role="alert" className="ruang-alert ruang-alert-error">
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span><strong>Belum terhubung ke tabel katalog:</strong> {healthError}</span>
           </div>
         ) : health?.connected ? (
           <div style={{ display: "grid", gap: 12 }}>
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 10,
-                fontSize: 13,
-              }}
-            >
-              <span
-                style={{
-                  padding: "4px 10px",
-                  borderRadius: 999,
-                  background: "#d8f36a",
-                  color: "#1d2925",
-                  fontWeight: 700,
-                }}
-              >
-                Terhubung
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, fontSize: 13 }}>
+              <span className="ruang-badge ruang-badge-accent">
+                <CheckCircle2 size={13} aria-hidden="true" /> Terhubung
               </span>
-              <span style={{ color: "#3b453d" }}>
-                Event: <strong>{health.counts?.events ?? 0}</strong> · Tipe
-                tiket: <strong>{health.counts?.ticketTypes ?? 0}</strong> ·
-                Produk: <strong>{health.counts?.products ?? 0}</strong>
+              <span className="tabular-nums" style={{ color: "#3c463e" }}>
+                Event: <strong>{health.counts?.events ?? 0}</strong> · Tipe tiket:{" "}
+                <strong>{health.counts?.ticketTypes ?? 0}</strong> · Produk:{" "}
+                <strong>{health.counts?.products ?? 0}</strong>
               </span>
             </div>
 
             {health.events && health.events.length > 0 ? (
-              <ul
-                style={{
-                  margin: 0,
-                  padding: "0 0 0 18px",
-                  display: "grid",
-                  gap: 6,
-                  fontSize: 13,
-                }}
-              >
+              <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 13 }}>
                 {health.events.map((ev) => (
                   <li key={ev.id}>
-                    <strong>{ev.title}</strong> — {ev.city} ({ev.status})
+                    <strong>{ev.title}</strong> · {ev.city} ({ev.status})
                   </li>
                 ))}
               </ul>
             ) : (
-              <p style={{ margin: 0, fontSize: 13, color: "#4f5951" }}>
-                Tabel sudah siap di Supabase, tetapi belum ada baris di{" "}
-                <code>public.events</code>.
+              <p className="ruang-hint" style={{ margin: 0 }}>
+                Tabel sudah siap di Supabase, tetapi belum ada baris di <span className="ruang-code">public.events</span>.
               </p>
             )}
           </div>
@@ -568,74 +427,43 @@ export default function SupabaseWorkspaceDemo() {
       </section>
 
       {/* 2. Auth */}
-      <section aria-labelledby="sb-auth-heading" style={cardStyle}>
-        <h2 id="sb-auth-heading" style={{ margin: "0 0 4px", fontSize: 18 }}>
-          2. Supabase Auth
-        </h2>
-        <p style={{ margin: "0 0 14px", fontSize: 13, color: "#4f5951" }}>
-          Autentikasi cookie SSR (<code>/auth/callback</code>) terpisah dari
-          sesi lokal <code>ruang_session</code>. Trigger database otomatis
-          membuat baris <code>public.profiles</code> saat pendaftaran.
+      <section aria-labelledby="sb-auth-heading" className="ruang-card ruang-reveal">
+        <h2 id="sb-auth-heading" style={{ margin: "0 0 4px", fontSize: 18, fontWeight: 700 }}>2. Supabase Auth</h2>
+        <p className="ruang-hint" style={{ margin: "0 0 14px" }}>
+          Autentikasi cookie SSR (<span className="ruang-code">/auth/callback</span>) terpisah dari sesi lokal{" "}
+          <span className="ruang-code">ruang_session</span>. Trigger database otomatis membuat baris{" "}
+          <span className="ruang-code">public.profiles</span> saat pendaftaran.
         </p>
 
-        {authError ? (
-          <div
-            role="alert"
-            style={{
-              marginBottom: 12,
-              padding: 10,
-              borderRadius: 6,
-              background: "#fff5f3",
-              border: "1px solid #e6b8af",
-              color: "#7a2315",
-              fontSize: 13,
-            }}
-          >
-            {authError}
+        {authError && (
+          <div role="alert" className="ruang-alert ruang-alert-error" style={{ marginBottom: 12 }}>
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span>{authError}</span>
           </div>
-        ) : null}
+        )}
 
-        {authMessage ? (
-          <div
-            role="status"
-            style={{
-              marginBottom: 12,
-              padding: 10,
-              borderRadius: 6,
-              background: "#eff8cb",
-              border: "1px solid #b6d148",
-              color: "#1d2925",
-              fontSize: 13,
-            }}
-          >
-            {authMessage}
+        {authMessage && (
+          <div role="status" className="ruang-alert ruang-alert-success" style={{ marginBottom: 12 }}>
+            <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span>{authMessage}</span>
           </div>
-        ) : null}
+        )}
 
         {authUser ? (
           <div style={{ display: "grid", gap: 10, fontSize: 13 }}>
             <div>
-              Masuk sebagai <strong>{authUser.email}</strong> (ID:{" "}
-              <code>{authUser.id}</code>)
+              Masuk sebagai <strong>{authUser.email}</strong> (ID: <span className="ruang-code">{authUser.id}</span>)
             </div>
-            <div style={{ color: "#4f5951" }}>
-              Profil <code>public.profiles</code>:{" "}
+            <div style={{ color: "#525c54" }}>
+              Profil <span className="ruang-code">public.profiles</span>:{" "}
               {profile ? (
-                <>
-                  <strong>{profile.name}</strong> ({profile.email})
-                </>
+                <><strong>{profile.name}</strong> ({profile.email})</>
               ) : (
-                "Belum ditemukan — pastikan migrasi sudah diterapkan."
+                "Belum ditemukan. Pastikan migrasi sudah diterapkan."
               )}
             </div>
             <div>
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                disabled={authLoading}
-                className={focusRingClass}
-                style={buttonSecondaryStyle}
-              >
+              <button type="button" onClick={() => void handleSignOut()} disabled={authLoading} className="ruang-btn ruang-btn-outline ruang-btn-sm">
                 {authLoading ? "Memproses..." : "Keluar"}
               </button>
             </div>
@@ -646,56 +474,33 @@ export default function SupabaseWorkspaceDemo() {
               <button
                 type="button"
                 onClick={() => setAuthMode("sign_in")}
-                className={focusRingClass}
-                style={
-                  authMode === "sign_in" ? buttonPrimaryStyle : buttonSecondaryStyle
-                }
+                className={`ruang-btn ruang-btn-sm ${authMode === "sign_in" ? "ruang-btn-primary" : "ruang-btn-outline"}`}
               >
                 Masuk
               </button>
               <button
                 type="button"
                 onClick={() => setAuthMode("sign_up")}
-                className={focusRingClass}
-                style={
-                  authMode === "sign_up" ? buttonPrimaryStyle : buttonSecondaryStyle
-                }
+                className={`ruang-btn ruang-btn-sm ${authMode === "sign_up" ? "ruang-btn-primary" : "ruang-btn-outline"}`}
               >
                 Daftar Baru
               </button>
             </div>
 
-            {authMode === "sign_up" ? (
-              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-                <span>Nama lengkap (opsional)</span>
-                <input
-                  type="text"
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  placeholder="Contoh: Budi Santoso"
-                  autoComplete="name"
-                  className={focusRingClass}
-                  style={inputStyle}
-                />
+            {authMode === "sign_up" && (
+              <label className="ruang-label">
+                Nama lengkap (opsional)
+                <input type="text" value={authName} onChange={(e) => setAuthName(e.target.value)} placeholder="Contoh: Budi Santoso" autoComplete="name" className="ruang-input" />
               </label>
-            ) : null}
+            )}
 
-            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-              <span>Email</span>
-              <input
-                type="email"
-                required
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                placeholder="nama@contoh.com"
-                autoComplete="email"
-                className={focusRingClass}
-                style={inputStyle}
-              />
+            <label className="ruang-label">
+              Email
+              <input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="nama@contoh.com" autoComplete="email" className="ruang-input" />
             </label>
 
-            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-              <span>Password (min. 8 karakter)</span>
+            <label className="ruang-label">
+              Password (min. 8 karakter)
               <input
                 type="password"
                 required
@@ -703,26 +508,14 @@ export default function SupabaseWorkspaceDemo() {
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
                 placeholder="Minimal 8 karakter"
-                autoComplete={
-                  authMode === "sign_in" ? "current-password" : "new-password"
-                }
-                className={focusRingClass}
-                style={inputStyle}
+                autoComplete={authMode === "sign_in" ? "current-password" : "new-password"}
+                className="ruang-input"
               />
             </label>
 
             <div>
-              <button
-                type="submit"
-                disabled={authLoading}
-                className={focusRingClass}
-                style={buttonPrimaryStyle}
-              >
-                {authLoading
-                  ? "Memproses..."
-                  : authMode === "sign_in"
-                    ? "Masuk dengan Supabase Auth"
-                    : "Buat Akun Supabase"}
+              <button type="submit" disabled={authLoading} className="ruang-btn ruang-btn-primary">
+                {authLoading ? "Memproses..." : authMode === "sign_in" ? "Masuk dengan Supabase Auth" : "Buat Akun Supabase"}
               </button>
             </div>
           </form>
@@ -730,54 +523,32 @@ export default function SupabaseWorkspaceDemo() {
       </section>
 
       {/* 3. Storage */}
-      <section aria-labelledby="sb-storage-heading" style={cardStyle}>
-        <h2 id="sb-storage-heading" style={{ margin: "0 0 4px", fontSize: 18 }}>
-          3. Supabase Storage (<code>{EVENT_MEDIA_BUCKET}</code>)
+      <section aria-labelledby="sb-storage-heading" className="ruang-card ruang-reveal">
+        <h2 id="sb-storage-heading" style={{ margin: "0 0 4px", fontSize: 18, fontWeight: 700 }}>
+          3. Supabase Storage (<span className="ruang-code">{EVENT_MEDIA_BUCKET}</span>)
         </h2>
-        <p style={{ margin: "0 0 14px", fontSize: 13, color: "#4f5951" }}>
-          Bucket publik dengan batas 5 MB (JPEG, PNG, WebP). Policy RLS hanya
-          mengizinkan user mengunggah/mengubah/menghapus di dalam folder{" "}
-          <code>{"<user_id>/"}</code> miliknya sendiri.
+        <p className="ruang-hint" style={{ margin: "0 0 14px" }}>
+          Bucket publik dengan batas 5 MB (JPEG, PNG, WebP). Policy RLS membatasi tulis, ubah, dan hapus hanya pada folder{" "}
+          <span className="ruang-code">{"<user_id>/"}</span> milik sendiri.
         </p>
 
-        {storageError ? (
-          <div
-            role="alert"
-            style={{
-              marginBottom: 12,
-              padding: 10,
-              borderRadius: 6,
-              background: "#fff5f3",
-              border: "1px solid #e6b8af",
-              color: "#7a2315",
-              fontSize: 13,
-            }}
-          >
-            {storageError}
+        {storageError && (
+          <div role="alert" className="ruang-alert ruang-alert-error" style={{ marginBottom: 12 }}>
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span>{storageError}</span>
           </div>
-        ) : null}
+        )}
 
-        {storageMessage ? (
-          <div
-            role="status"
-            style={{
-              marginBottom: 12,
-              padding: 10,
-              borderRadius: 6,
-              background: "#eff8cb",
-              border: "1px solid #b6d148",
-              color: "#1d2925",
-              fontSize: 13,
-            }}
-          >
-            {storageMessage}
+        {storageMessage && (
+          <div role="status" className="ruang-alert ruang-alert-success" style={{ marginBottom: 12 }}>
+            <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span>{storageMessage}</span>
           </div>
-        ) : null}
+        )}
 
         {!authUser ? (
-          <p style={{ margin: 0, fontSize: 13, color: "#4f5951" }}>
-            Masuk terlebih dahulu pada bagian <strong>Supabase Auth</strong> di
-            atas untuk mengunggah dan mengelola file media Anda.
+          <p className="ruang-hint" style={{ margin: 0 }}>
+            Masuk terlebih dahulu pada bagian <strong>Supabase Auth</strong> di atas untuk mengunggah dan mengelola file media Anda.
           </p>
         ) : (
           <div style={{ display: "grid", gap: 14 }}>
@@ -788,104 +559,36 @@ export default function SupabaseWorkspaceDemo() {
                 accept="image/jpeg,image/png,image/webp"
                 onChange={(e) => void handleUploadChange(e)}
                 disabled={uploading}
-                className={focusRingClass}
-                style={{ fontSize: 13 }}
                 aria-label="Pilih file gambar event"
+                style={{ fontSize: 13 }}
               />
-              <button
-                type="button"
-                onClick={() => void loadMedia(authUser.id)}
-                disabled={mediaLoading}
-                className={focusRingClass}
-                style={buttonSecondaryStyle}
-              >
+              <button type="button" onClick={() => void loadMedia(authUser.id)} disabled={mediaLoading} className="ruang-btn ruang-btn-outline ruang-btn-sm">
                 {mediaLoading ? "Memuat..." : "Muat Ulang Daftar"}
               </button>
-              {uploading ? (
-                <span style={{ fontSize: 13, color: "#4f5951" }}>
-                  Mengunggah...
-                </span>
-              ) : null}
+              {uploading && <span className="ruang-hint">Mengunggah...</span>}
             </div>
 
             {mediaItems.length === 0 ? (
-              <p style={{ margin: 0, fontSize: 13, color: "#4f5951" }}>
-                Belum ada file di folder Anda.
-              </p>
+              <p className="ruang-hint" style={{ margin: 0 }}>Belum ada file di folder Anda.</p>
             ) : (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
-                  gap: 12,
-                }}
-              >
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
                 {mediaItems.map((item) => (
-                  <article
-                    key={item.path}
-                    style={{
-                      border: "1px solid #deded5",
-                      borderRadius: 8,
-                      padding: 10,
-                      display: "grid",
-                      gap: 8,
-                      background: "#faf9f4",
-                    }}
-                  >
+                  <article key={item.path} style={{ border: "1px solid #d8d8ce", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#faf9f4" }}>
                     <Image
                       src={item.publicUrl}
                       alt={item.name}
                       width={240}
                       height={140}
                       unoptimized
-                      style={{
-                        width: "100%",
-                        height: 110,
-                        objectFit: "cover",
-                        borderRadius: 4,
-                        background: "#eae9e1",
-                      }}
+                      style={{ width: "100%", height: 110, objectFit: "cover", borderRadius: 6, background: "#eae9e1" }}
                     />
-                    <div
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 600,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                      title={item.name}
-                    >
+                    <div style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.name}>
                       {item.name}
                     </div>
-                    <div style={{ fontSize: 11, color: "#4f5951" }}>
-                      {formatFileSize(item.size)}
-                    </div>
+                    <div className="ruang-hint tabular-nums">{formatFileSize(item.size)}</div>
                     <div style={{ display: "flex", gap: 6 }}>
-                      <a
-                        href={item.publicUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={focusRingClass}
-                        style={{ ...buttonSecondaryStyle, minHeight: 32, padding: "0 10px", fontSize: 12 }}
-                      >
-                        Buka
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteMedia(item)}
-                        className={focusRingClass}
-                        style={{
-                          ...buttonSecondaryStyle,
-                          minHeight: 32,
-                          padding: "0 10px",
-                          fontSize: 12,
-                          borderColor: "#c94a34",
-                          color: "#8f2d1b",
-                        }}
-                      >
-                        Hapus
-                      </button>
+                      <a href={item.publicUrl} target="_blank" rel="noreferrer" className="ruang-btn ruang-btn-outline ruang-btn-sm">Buka</a>
+                      <button type="button" onClick={() => void handleDeleteMedia(item)} className="ruang-btn ruang-btn-danger ruang-btn-sm">Hapus</button>
                     </div>
                   </article>
                 ))}
@@ -896,62 +599,28 @@ export default function SupabaseWorkspaceDemo() {
       </section>
 
       {/* 4. Realtime */}
-      <section aria-labelledby="sb-realtime-heading" style={cardStyle}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 10,
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
+      <section aria-labelledby="sb-realtime-heading" className="ruang-card ruang-reveal">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
           <div>
-            <h2 id="sb-realtime-heading" style={{ margin: 0, fontSize: 18 }}>
-              4. Supabase Realtime
-            </h2>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#4f5951" }}>
-              Mendengarkan perubahan live pada tabel katalog{" "}
-              <code>events</code>, <code>ticket_types</code>, dan{" "}
-              <code>products</code>.
+            <h2 id="sb-realtime-heading" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>4. Supabase Realtime</h2>
+            <p className="ruang-hint" style={{ margin: "4px 0 0" }}>
+              Mendengarkan perubahan live pada tabel katalog <span className="ruang-code">events</span>,{" "}
+              <span className="ruang-code">ticket_types</span>, dan <span className="ruang-code">products</span>.
             </p>
           </div>
-          <span
-            style={{
-              padding: "4px 10px",
-              borderRadius: 999,
-              background: realtimeBadgeColors.bg,
-              color: realtimeBadgeColors.fg,
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            {realtimeBadgeColors.label}
-          </span>
+          <span className={realtimeBadgeClass}>{realtimeLabel}</span>
         </div>
 
         {realtimeEvents.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13, color: "#4f5951" }}>
-            Belum ada perubahan diterima. Saat ada insert/update/delete di tabel
-            katalog setelah migrasi aktif, log event akan muncul di sini secara
-            otomatis.
+          <p className="ruang-hint" style={{ margin: 0 }}>
+            Belum ada perubahan diterima. Saat ada insert, update, atau delete di tabel katalog, log event akan tampil di sini.
           </p>
         ) : (
-          <ul
-            style={{
-              margin: 0,
-              padding: "0 0 0 18px",
-              display: "grid",
-              gap: 6,
-              fontSize: 13,
-            }}
-          >
+          <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 13 }}>
             {realtimeEvents.map((item, index) => (
               <li key={`${item.timestamp}-${index}`}>
-                <strong>{item.eventType}</strong> pada{" "}
-                <code>public.{item.table}</code> — {item.summary}{" "}
-                <span style={{ color: "#5e685e" }}>
+                <strong>{item.eventType}</strong> pada <span className="ruang-code">public.{item.table}</span> · {item.summary}{" "}
+                <span className="tabular-nums" style={{ color: "#525c54" }}>
                   ({new Date(item.timestamp).toLocaleTimeString("id-ID")})
                 </span>
               </li>
@@ -961,57 +630,32 @@ export default function SupabaseWorkspaceDemo() {
       </section>
 
       {/* 5. Edge Functions */}
-      <section aria-labelledby="sb-fn-heading" style={cardStyle}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 12,
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
+      <section aria-labelledby="sb-fn-heading" className="ruang-card ruang-reveal">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
           <div>
-            <h2 id="sb-fn-heading" style={{ margin: 0, fontSize: 18 }}>
-              5. Supabase Edge Functions (<code>event-summary</code>)
+            <h2 id="sb-fn-heading" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+              5. Supabase Edge Functions (<span className="ruang-code">event-summary</span>)
             </h2>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#4f5951" }}>
-              Memanggil fungsi serverless Deno 2 untuk menghitung ringkasan
-              katalog publik yang dipublikasikan.
+            <p className="ruang-hint" style={{ margin: "4px 0 0" }}>
+              Memanggil fungsi serverless Deno 2 untuk menghitung ringkasan katalog publik yang dipublikasikan.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleInvokeFunction()}
-            disabled={fnLoading}
-            className={focusRingClass}
-            style={buttonPrimaryStyle}
-          >
+          <button type="button" onClick={() => void handleInvokeFunction()} disabled={fnLoading} className="ruang-btn ruang-btn-primary">
             {fnLoading ? "Memanggil..." : "Panggil event-summary"}
           </button>
         </div>
 
         {fnError ? (
-          <div
-            role="alert"
-            style={{
-              padding: 12,
-              borderRadius: 6,
-              background: "#fff5f3",
-              border: "1px solid #e6b8af",
-              color: "#7a2315",
-              fontSize: 13,
-            }}
-          >
-            {fnError}
+          <div role="alert" className="ruang-alert ruang-alert-error">
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <span>{fnError}</span>
           </div>
         ) : fnResult ? (
           <pre
             style={{
               margin: 0,
-              padding: 14,
-              borderRadius: 6,
+              padding: 16,
+              borderRadius: 8,
               background: "#1d2925",
               color: "#f7f6f0",
               fontSize: 12,
@@ -1021,9 +665,8 @@ export default function SupabaseWorkspaceDemo() {
             {JSON.stringify(fnResult, null, 2)}
           </pre>
         ) : (
-          <p style={{ margin: 0, fontSize: 13, color: "#4f5951" }}>
-            Klik tombol di atas untuk menguji Edge Function{" "}
-            <code>event-summary</code> setelah di-deploy ke Supabase.
+          <p className="ruang-hint" style={{ margin: 0 }}>
+            Klik tombol di atas untuk menguji Edge Function <span className="ruang-code">event-summary</span> secara langsung.
           </p>
         )}
       </section>
