@@ -1,12 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, CheckCircle2, Lock, QrCode, XCircle } from "lucide-react";
+import { AlertCircle, Camera, CameraOff, CheckCircle2, Lock, QrCode, XCircle } from "lucide-react";
 
 type CheckinEvent = { id: string; title: string; slug: string };
 type Stats = { total: number; valid: number; checkedIn: number; refunded: number; cancelled: number };
 type ScanRecord = { time: string; result: string; detail: string };
+
+type BarcodeDetectorLike = {
+  detect(source: HTMLVideoElement): Promise<Array<{ rawValue?: string }>>;
+};
+type BarcodeDetectorCtor = new (opts: { formats: string[] }) => BarcodeDetectorLike;
 
 const LABELS: Record<string, string> = {
   VALID: "VALID: tiket sah, silakan masuk.",
@@ -24,6 +29,31 @@ const LEGEND = [
   { code: "INVALID", text: "Kode tidak dikenal atau tanda tangan tidak valid.", tone: "ruang-badge-danger" },
 ] as const;
 
+function playScanFeedback(ok: boolean) {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(ok ? 60 : [80, 40, 80]);
+    }
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = ok ? "sine" : "triangle";
+    osc.frequency.value = ok ? 880 : 260;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + (ok ? 0.12 : 0.24));
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 350);
+  } catch {
+    /* audio/vibration unavailable */
+  }
+}
+
 export default function CheckinPage() {
   const [code, setCode] = useState("");
   const [result, setResult] = useState("");
@@ -36,6 +66,29 @@ export default function CheckinPage() {
   const [history, setHistory] = useState<ScanRecord[]>([]);
   const [needLogin, setNeedLogin] = useState(false);
   const [error, setError] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const cooldownRef = useRef<Map<string, number>>(new Map());
+  const validatingRef = useRef(false);
+
+  const stopCamera = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraOpen(false);
+  }, []);
 
   const fetchStats = useCallback(async (id: string) => {
     if (!id) {
@@ -51,6 +104,50 @@ export default function CheckinPage() {
       /* ignore transient stats failure */
     }
   }, []);
+
+  const runValidation = useCallback(
+    async (rawToken: string) => {
+      const token = rawToken.trim();
+      if (!token || validatingRef.current) return;
+      validatingRef.current = true;
+      setBusy(true);
+      setResult("");
+      setDetail("");
+      setError("");
+      try {
+        const res = await fetch("/api/tickets/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, eventId: eventId || undefined }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error?.message ?? "Validasi gagal");
+        const info = d.ticket ? `${d.ticket.title} · ${d.ticket.category} · ${d.ticket.holderName}` : "";
+        setResult(d.result);
+        setDetail(info);
+        playScanFeedback(d.result === "VALID");
+        setHistory((prev) => [
+          {
+            time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+            result: d.result,
+            detail: info || "Kode tidak dikenal",
+          },
+          ...prev,
+        ].slice(0, 10));
+        if (d.result === "VALID") {
+          setCode("");
+          if (eventId) void fetchStats(eventId);
+        }
+      } catch (err) {
+        playScanFeedback(false);
+        setError(err instanceof Error ? err.message : "Validasi gagal");
+      } finally {
+        validatingRef.current = false;
+        setBusy(false);
+      }
+    },
+    [eventId, fetchStats],
+  );
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -76,36 +173,74 @@ export default function CheckinPage() {
     return () => window.clearTimeout(t);
   }, [eventId, fetchStats]);
 
+  useEffect(() => {
+    return () => stopCamera();
+  }, [stopCamera]);
+
+  async function startCamera() {
+    setCameraError("");
+    const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Browser ini tidak mendukung akses kamera. Gunakan input kode manual.");
+      return;
+    }
+    if (!Detector) {
+      setCameraError("Browser ini belum mendukung BarcodeDetector QR bawaan. Gunakan Chrome/Edge terbaru atau tempel token manual.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      const detector = new Detector({ formats: ["qr_code"] });
+
+      requestAnimationFrame(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        void video.play().catch(() => {});
+
+        const scanLoop = async () => {
+          if (!streamRef.current || !videoRef.current) return;
+          if (videoRef.current.readyState >= 2 && !validatingRef.current) {
+            try {
+              const codes = await detector.detect(videoRef.current);
+              const raw = codes[0]?.rawValue?.trim();
+              if (raw) {
+                const now = Date.now();
+                const last = cooldownRef.current.get(raw) ?? 0;
+                if (now - last > 2000) {
+                  cooldownRef.current.set(raw, now);
+                  setCode(raw);
+                  void runValidation(raw);
+                }
+              }
+            } catch {
+              /* ignore transient detection frame errors */
+            }
+          }
+          if (streamRef.current) {
+            rafRef.current = requestAnimationFrame(() => {
+              void scanLoop();
+            });
+          }
+        };
+        rafRef.current = requestAnimationFrame(() => {
+          void scanLoop();
+        });
+      });
+    } catch {
+      stopCamera();
+      setCameraError("Izin kamera ditolak atau kamera tidak tersedia. Pastikan izin kamera aktif di browser.");
+    }
+  }
+
   async function validate(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setResult("");
-    setDetail("");
-    setError("");
-    try {
-      const res = await fetch("/api/tickets/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: code, eventId: eventId || undefined }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error?.message ?? "Validasi gagal");
-      const info = d.ticket ? `${d.ticket.title} · ${d.ticket.category} · ${d.ticket.holderName}` : "";
-      setResult(d.result);
-      setDetail(info);
-      setHistory((prev) => [
-        { time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), result: d.result, detail: info || "Kode tidak dikenal" },
-        ...prev,
-      ].slice(0, 10));
-      if (d.result === "VALID") {
-        setCode("");
-        if (eventId) void fetchStats(eventId);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Validasi gagal");
-    } finally {
-      setBusy(false);
-    }
+    await runValidation(code);
   }
 
   const ok = result === "VALID";
@@ -120,7 +255,7 @@ export default function CheckinPage() {
             <QrCode size={28} style={{ color: "#3d5412" }} aria-hidden="true" />
             Check-in Tiket
           </h1>
-          <p className="ruang-subtitle">Pilih event yang ditugaskan, lalu tempel atau pindai token QR tiket pengunjung.</p>
+          <p className="ruang-subtitle">Pilih event yang ditugaskan, lalu pindai QR lewat kamera atau tempel token tiket pengunjung.</p>
         </div>
       </header>
 
@@ -186,8 +321,38 @@ export default function CheckinPage() {
               </select>
             </label>
 
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {!cameraOpen ? (
+                <button type="button" onClick={() => void startCamera()} className="ruang-btn ruang-btn-outline" style={{ width: "100%" }}>
+                  <Camera size={16} aria-hidden="true" />
+                  Scan QR dengan Kamera
+                </button>
+              ) : (
+                <button type="button" onClick={stopCamera} className="ruang-btn ruang-btn-danger" style={{ width: "100%" }}>
+                  <CameraOff size={16} aria-hidden="true" />
+                  Tutup Kamera
+                </button>
+              )}
+            </div>
+
+            {cameraOpen && (
+              <div className="kn-surface-enter" style={{ borderRadius: 10, overflow: "hidden", border: "1px solid #1d2925", background: "#141d19", position: "relative" }}>
+                <video ref={videoRef} playsInline muted style={{ width: "100%", maxHeight: 300, objectFit: "cover", display: "block" }} />
+                <div style={{ padding: "8px 12px", fontSize: 12, color: "#f5f4ee", textAlign: "center" }}>
+                  Arahkan kamera ke kode QR tiket pengunjung...
+                </div>
+              </div>
+            )}
+
+            {cameraError && (
+              <div role="alert" className="ruang-alert ruang-alert-warning">
+                <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                <span>{cameraError}</span>
+              </div>
+            )}
+
             <label className="ruang-label">
-              Kode tiket QR
+              Kode tiket QR (input manual)
               <input
                 required
                 value={code}

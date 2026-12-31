@@ -8,6 +8,9 @@ export type EventItem = {
   tone: string;
   image: string;
   featured: boolean;
+  slug?: string;
+  remaining?: number;
+  coverUrl?: string;
 };
 
 export function filterEvents(events: EventItem[], category: string, query: string): EventItem[] {

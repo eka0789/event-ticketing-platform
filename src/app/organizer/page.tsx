@@ -12,6 +12,7 @@ import { orgFinance, orgOrders, settlementLines } from "@/lib/reporting";
 import {
   OrganizerAttendeesTable,
   OrganizerConsole,
+  OrganizerEventEditor,
   OrganizerEventStaffPanel,
   OrganizerEventStatus,
   OrganizerProductPanel,
@@ -203,6 +204,9 @@ export default async function OrganizerPage({ searchParams }: { searchParams: Pr
                     );
                   })}
                 </div>
+                {canEvents && (
+                  <OrganizerEventEditor event={e} />
+                )}
                 {e.status === "published" && (
                   <Link
                     href={`/events/${e.slug}`}

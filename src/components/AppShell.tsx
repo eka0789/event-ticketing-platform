@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Menu, ShoppingBag, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { LogOut, Menu, ShoppingBag, UserCircle2, X } from "lucide-react";
 import { animatePop } from "@/lib/motion";
 import { RouteMotion } from "@/components/MotionPrimitives";
+
+type NavUser = { id: string; name: string; email: string; isPlatformAdmin: boolean } | null;
 
 const CART_KEY = "tiketku_cart";
 
@@ -38,9 +40,12 @@ function isRouteActive(pathname: string, href: string): boolean {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuInput, setMenuInput] = useState<"pointer" | "keyboard">("pointer");
   const [cartCount, setCartCount] = useState(0);
+  const [authUser, setAuthUser] = useState<NavUser>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const indicatorRef = useRef<HTMLSpanElement | null>(null);
@@ -104,6 +109,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   useEffect(() => {
+    let active = true;
+    const loadMe = () => {
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then(async (res) => {
+          if (!active) return;
+          if (!res.ok) {
+            setAuthUser(null);
+            return;
+          }
+          const data = (await res.json().catch(() => ({}))) as { user?: NavUser };
+          if (active) setAuthUser(data.user ?? null);
+        })
+        .catch(() => {
+          if (active) setAuthUser(null);
+        });
+    };
+    loadMe();
+    window.addEventListener("ruang:auth-updated", loadMe);
+    return () => {
+      active = false;
+      window.removeEventListener("ruang:auth-updated", loadMe);
+    };
+  }, [pathname]);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await fetch("/api/auth/sign-out", { method: "POST" });
+      setAuthUser(null);
+      setMenuOpen(false);
+      window.dispatchEvent(new CustomEvent("ruang:auth-updated"));
+      router.push("/sign-in");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  useEffect(() => {
     if (!menuOpen) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -155,13 +199,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               )}
             </Link>
-            <Link
-              href="/sign-in"
-              className="ruang-btn ruang-btn-primary ruang-btn-sm ruang-hide-xs"
-              aria-current={isRouteActive(pathname, "/sign-in") ? "page" : undefined}
-            >
-              Masuk
-            </Link>
+            {authUser ? (
+              <div className="ruang-hide-xs" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Link
+                  href="/account"
+                  className="ruang-btn ruang-btn-outline ruang-btn-sm"
+                  aria-current={isRouteActive(pathname, "/account") ? "page" : undefined}
+                  title={authUser.email}
+                >
+                  <UserCircle2 size={15} aria-hidden="true" />
+                  <span>{authUser.name.split(" ")[0]}</span>
+                </Link>
+                <button
+                  type="button"
+                  disabled={signingOut}
+                  onClick={handleSignOut}
+                  className="ruang-btn ruang-btn-outline ruang-btn-sm"
+                  aria-label="Keluar dari akun"
+                  title="Keluar"
+                  style={{ padding: "0 10px" }}
+                >
+                  <LogOut size={14} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/sign-in"
+                className="ruang-btn ruang-btn-primary ruang-btn-sm ruang-hide-xs"
+                aria-current={isRouteActive(pathname, "/sign-in") ? "page" : undefined}
+              >
+                Masuk
+              </Link>
+            )}
             <button
               ref={triggerRef}
               type="button"
@@ -210,24 +279,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {item.label}
                   </Link>
                 ))}
-                <Link
-                  href="/sign-in"
-                  className="ruang-mobile-link"
-                  tabIndex={menuOpen ? undefined : -1}
-                  aria-current={isRouteActive(pathname, "/sign-in") ? "page" : undefined}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  Masuk
-                </Link>
-                <Link
-                  href="/sign-up"
-                  className="ruang-mobile-link"
-                  tabIndex={menuOpen ? undefined : -1}
-                  aria-current={isRouteActive(pathname, "/sign-up") ? "page" : undefined}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  Daftar akun
-                </Link>
+                {authUser ? (
+                  <>
+                    <Link
+                      href="/account"
+                      className="ruang-mobile-link"
+                      tabIndex={menuOpen ? undefined : -1}
+                      aria-current={isRouteActive(pathname, "/account") ? "page" : undefined}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Akun ({authUser.name.split(" ")[0]})
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={signingOut}
+                      className="ruang-mobile-link"
+                      tabIndex={menuOpen ? undefined : -1}
+                      onClick={handleSignOut}
+                      style={{ width: "100%", textAlign: "left", background: "transparent", border: 0 }}
+                    >
+                      Keluar
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href="/sign-in"
+                      className="ruang-mobile-link"
+                      tabIndex={menuOpen ? undefined : -1}
+                      aria-current={isRouteActive(pathname, "/sign-in") ? "page" : undefined}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Masuk
+                    </Link>
+                    <Link
+                      href="/sign-up"
+                      className="ruang-mobile-link"
+                      tabIndex={menuOpen ? undefined : -1}
+                      aria-current={isRouteActive(pathname, "/sign-up") ? "page" : undefined}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Daftar akun
+                    </Link>
+                  </>
+                )}
               </div>
             </nav>
           </div>

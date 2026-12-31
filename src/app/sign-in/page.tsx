@@ -33,6 +33,7 @@ export default function SignInPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error?.message ?? "Masuk gagal");
+      window.dispatchEvent(new CustomEvent("ruang:auth-updated"));
       const me = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({}));
       if (me.user?.isPlatformAdmin) router.push("/admin");
       else if ((me.memberships ?? []).length) router.push("/organizer");

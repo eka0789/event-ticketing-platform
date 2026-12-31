@@ -3,9 +3,13 @@ import { SESSION_COOKIE, userForSessionToken } from "./auth";
 import type { SessionUser } from "./rbac";
 
 /** Server-only helpers that bind the auth service to the Next.js request cookies. */
-export async function currentUser(): Promise<SessionUser | null> {
+export async function currentSessionToken(): Promise<string | null> {
   const jar = await cookies();
-  return userForSessionToken(jar.get(SESSION_COOKIE)?.value);
+  return jar.get(SESSION_COOKIE)?.value ?? null;
+}
+
+export async function currentUser(): Promise<SessionUser | null> {
+  return userForSessionToken(await currentSessionToken());
 }
 
 export async function setSessionCookie(token: string, expiresAt: string) {

@@ -26,6 +26,7 @@ export default function SignUpPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error?.message ?? "Pendaftaran gagal");
+      window.dispatchEvent(new CustomEvent("ruang:auth-updated"));
       router.push(organizer ? "/organizer" : "/events");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Pendaftaran gagal");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { idr } from "@/lib/core";
 
@@ -448,6 +448,195 @@ export function AdminMaintenancePanel({ pendingOutbox }: { pendingOutbox: number
       <button type="button" disabled={busy} onClick={run} className="ruang-btn ruang-btn-primary ruang-btn-sm">
         {busy ? "Menjalankan..." : "Jalankan Maintenance & Dispatch Outbox"}
       </button>
+    </section>
+  );
+}
+
+export function AdminOrdersTable({
+  orders,
+}: {
+  orders: { id: string; name: string; email: string; total: number; status: string; provider: string | null; createdAt: string }[];
+}) {
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const perPage = 10;
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (statusFilter && o.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${o.id} ${o.name} ${o.email} ${o.provider ?? ""}`.toLowerCase().includes(q);
+    });
+  }, [orders, query, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+
+  return (
+    <section className="ruang-card" style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Order ({filtered.length})</h2>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <input
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Cari order, nama, email..."
+            className="ruang-input"
+            style={{ minHeight: 36, width: 200, fontSize: 12 }}
+          />
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="ruang-select"
+            style={{ minHeight: 36, width: 150, fontSize: 12 }}
+          >
+            <option value="">Semua status</option>
+            <option value="awaiting_payment">awaiting_payment</option>
+            <option value="paid">paid</option>
+            <option value="refund_pending">refund_pending</option>
+            <option value="refunded">refunded</option>
+            <option value="cancelled">cancelled</option>
+            <option value="expired">expired</option>
+            <option value="failed">failed</option>
+          </select>
+        </div>
+      </div>
+
+      {!pageRows.length ? (
+        <p style={{ margin: 0, fontSize: 13, color: "#525c54" }}>Tidak ada order yang cocok.</p>
+      ) : (
+        <div className="ruang-table-wrap">
+          <table className="ruang-table">
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Pembeli</th>
+                <th style={{ textAlign: "right" }}>Total</th>
+                <th>Status</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pageRows.map((o) => (
+                <tr key={o.id}>
+                  <td>
+                    <span className="ruang-code" style={{ fontWeight: 700 }}>{o.id}</span>
+                    <div className="tabular-nums" style={{ fontSize: 11, color: "#525c54", marginTop: 3 }}>
+                      {o.createdAt.slice(0, 16).replace("T", " ")}
+                    </div>
+                  </td>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{o.name}</div>
+                    <div style={{ fontSize: 12, color: "#525c54" }}>{o.email}</div>
+                  </td>
+                  <td className="tabular-nums" style={{ textAlign: "right", fontWeight: 700 }}>{idr(o.total)}</td>
+                  <td>
+                    <span className={`ruang-badge ${o.status === "paid" ? "ruang-badge-success" : "ruang-badge-neutral"}`}>{o.status}</span>
+                    <div style={{ fontSize: 11, color: "#525c54", marginTop: 3 }}>{o.provider ?? "-"}</div>
+                  </td>
+                  <td>
+                    {o.status === "awaiting_payment" && o.provider === "manual" ? (
+                      <ConfirmManualButton orderId={o.id} />
+                    ) : (
+                      <span style={{ fontSize: 12, color: "#525c54" }}>-</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
+          <span className="tabular-nums" style={{ color: "#525c54" }}>Halaman {safePage} dari {totalPages}</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              Sebelumnya
+            </button>
+            <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              Berikutnya
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function AdminAuditLogTable({
+  logs,
+}: {
+  logs: { id: string; actor_role: string; action: string; target_type: string; target_id: string; created_at: string }[];
+}) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const perPage = 12;
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter((l) => `${l.action} ${l.actor_role} ${l.target_type} ${l.target_id}`.toLowerCase().includes(q));
+  }, [logs, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+
+  return (
+    <section className="ruang-card" style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Audit Log ({filtered.length})</h2>
+        <input
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Filter aksi, role, target..."
+          className="ruang-input"
+          style={{ minHeight: 36, width: 200, fontSize: 12 }}
+        />
+      </div>
+      <div style={{ display: "grid", gap: 8 }}>
+        {!pageRows.length && <p style={{ margin: 0, fontSize: 13, color: "#525c54" }}>Tidak ada entri audit log yang cocok.</p>}
+        {pageRows.map((l) => (
+          <div key={l.id} style={{ borderBottom: "1px solid #d8d8ce", paddingBottom: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span className="ruang-code" style={{ fontWeight: 700 }}>{l.action}</span>
+              <span className="tabular-nums" style={{ fontSize: 11, color: "#525c54" }}>
+                {l.created_at.slice(0, 19).replace("T", " ")}
+              </span>
+            </div>
+            <p style={{ margin: "4px 0 0", fontSize: 12, color: "#525c54" }}>
+              {l.actor_role} · {l.target_type}:{l.target_id}
+            </p>
+          </div>
+        ))}
+      </div>
+      {totalPages > 1 && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
+          <span className="tabular-nums" style={{ color: "#525c54" }}>Halaman {safePage} dari {totalPages}</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              Sebelumnya
+            </button>
+            <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              Berikutnya
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

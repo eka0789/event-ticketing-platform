@@ -14,6 +14,7 @@ const Schema = z.object({
   venue: z.string().min(1).max(160),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   description: z.string().max(2000).optional(),
+  coverUrl: z.string().max(500).optional(),
   emoji: z.string().max(16).optional(),
   tickets: z.array(z.object({ name: z.string().min(1).max(80), price: z.number().int().min(0).max(1_000_000_000), quota: z.number().int().min(1).max(1_000_000), desc: z.string().max(200).optional() })).min(1).max(8),
 });
@@ -30,7 +31,7 @@ export async function POST(req: Request) {
   try {
     const event = createEvent(parsed.data.orgId, user.id, {
       title: parsed.data.title, category: parsed.data.category, city: parsed.data.city, venue: parsed.data.venue, date: parsed.data.date,
-      description: parsed.data.description, emoji: parsed.data.emoji, tickets: parsed.data.tickets,
+      description: parsed.data.description, coverUrl: parsed.data.coverUrl, emoji: parsed.data.emoji, tickets: parsed.data.tickets,
     });
     return NextResponse.json({ event }, { status: 201 });
   } catch (err) {

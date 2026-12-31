@@ -1,81 +1,29 @@
 # Roadmap status — Ruang
 
-Status per 25 December 2026. This page separates what is implemented and verified in this
-repository from work that can only be completed with external accounts, credentials or
-services. Nothing in the "external gate" column has been executed in a real hosted
-environment from this workspace.
+Status per 31 December 2026. This page separates what is implemented and verified in this
+repository from work that requires external accounts, credentials, or production hosting.
 
 Legend: **Selesai (repo)** = implemented and verified locally (tests, typecheck, lint,
-build, and/or production-mode HTTP smoke). **Eksternal** = requires accounts, secrets or
-infrastructure the repository cannot provide.
+build, and/or browser QA). **Tersambung (Supabase)** = applied on hosted Supabase project
+`oofbincfdpairxhwcmjp`. **Eksternal** = requires external sandbox credentials or hosting.
 
 ## Phase by phase
 
-| # | Phase | Status | Done in repo | External gate / remaining |
+| # | Phase | Status | Done in repo / Supabase | External gate / remaining |
 |---|---|---|---|---|
-| 1 | Product planning | Selesai (repo) | [`phase-1-architecture.md`](phase-1-architecture.md): requirements, architecture, ERD, RBAC matrix, sitemap, API outline, workflows, release gates; updated implementation boundary | Owner sign-off is a human decision |
-| 2 | Foundation | Sebagian — inti selesai (repo), hosting **eksternal** | Password hashing, cookie sessions, RBAC + tenant isolation, SQLite schema/seed, Postgres migrations `0002_platform_hardening.sql` (18 tabel RLS, 43 policy, 9 RPC atomik) + `0003_order_status_history.sql`, `.github/workflows/ci.yml` | Create Supabase Cloud project, apply migrations, prove RLS on live Supabase, run CI on GitHub, configure environments/secrets |
-| 3 | Core catalog | Selesai (repo) | Organizations, events, ticket types, products, coupons in DB; atomic per-ticket-type and product stock reservations; organizer event creation; public catalog reads from DB | Wiring catalog to Supabase Postgres/RPC (blocked by Phase 2 external) |
-| 4 | Commerce | Selesai (repo) | Server-authoritative pricing, percent/fixed coupons with caps, coupons redemption cap/expiry, idempotent checkout per customer, 10-minute holds, expiry sweep, customer cancellation, free-order instant settlement, status history, audit log | — (RPC Postgres `0002` tervalidasi di Postgres lokal, belum di Supabase) |
-| 5 | Payments | Selesai (repo) — verifikasi sandbox **eksternal** | Provider interface + `manual`, `midtrans` (Snap create), `xendit` (Invoice create); `settlePaid` with exact integer amount/currency check, idempotent already-paid, late-payment reconciliation; Midtrans SHA-512 and Xendit callback-token/HMAC webhook verification with `webhook_events` deduplication; admin manual-transfer confirmation; demo pay route disabled in production | Provider sandbox/live credentials, real webhook callbacks over the public internet, live capture/refund checks |
-| 6 | Tickets | Sebagian — inti selesai (repo), E2E browser **belum** | Hash-only ticket storage, HMAC-derived QR tokens (owner-only re-derivation), wallet, attendee listing without tokens, event-scoped staff check-in with atomic one-time scan, statuses `VALID/ALREADY_CHECKED_IN/WRONG_EVENT/REFUNDED/INVALID` | Automated browser E2E for the scanner UI and camera scanning |
-| 7 | Operations | Sebagian — inti selesai (repo), operasi **eksternal** | Customer wallet, checkout, organizer dashboard (events, team permissions, orders, finance, CSV exports), super-admin dashboard (orders, payments, refund queues, audit log, CSV), ledger-derived finance & settlement lines, outbox dispatcher | Real payout execution, email/SMS delivery, production monitoring review |
-| 8 | Quality | Sebagian — otomasi selesai (repo), non-fungsional **belum** | 80 automated tests in 8 files (auth/RBAC, commerce/inventory, payments/webhooks, tickets/check-in, refunds/ledger/settlement, core, events, demo guard); CI workflow; production-mode HTTP smoke (63 checks) executed manually | Load/performance tests, accessibility audit, browser E2E suite, rollback rehearsal |
-| 9 | Production | **Eksternal — belum dapat diselesaikan dari repo** | `.env.example`, bootstrap admin env, fail-closed demo routes, cron protection, CI workflow are prepared | Supabase Cloud project, Vercel deployment, DNS, secrets, provider live-mode checks, monitoring/alerts, backup + restore drill |
-
-## What was verified locally
-
-Run on Node 26.13.1 (Windows):
-
-- `npm test` — 8 files, 80 tests passed.
-- `npm run typecheck` — clean.
-- `npm run lint` — clean.
-- `npm run build` — production build succeeded.
-- Production-mode `next start` HTTP smoke (bootstrap admin from env, no demo users,
-  63 checks): demo login rejected; sign-up organizer; event creation; checkout totals and
-  idempotent retry; demo pay route 503; RBAC denials; manual payment confirmed by admin;
-  wallet tokens; event-scoped check-in (`VALID`, `ALREADY_CHECKED_IN`, `INVALID`, 403 for
-  unassigned staff); CSV exports and tenant isolation; refund request → approve → execute
-  with ledger reversal; invalid webhook signatures rejected; cron auth; sign-out; page
-  rendering.
-
-## Known gaps / honest caveats
-
-- **Runtime database is SQLite, not Supabase.** The app has no Supabase client wired in.
-  SQLite with `node:sqlite` is durable on a single machine only; it is not suitable for
-  serverless/multi-instance deployment (e.g. Vercel) because of the local file. A Postgres
-  data layer would be required for that, which depends on the blocked Supabase project.
-- **Postgres migrations are verified only on a local PostgreSQL 16 with a Supabase-style
-  stub, not on Supabase Cloud.** `supabase/migrations/0001_init.sql` is the initial draft;
-  `0002_platform_hardening.sql` (18 tables with RLS, 43 policies, 9 atomic RPCs, triggers,
-  indexes) was applied on local PostgreSQL 16 with `anon`/`authenticated`/`service_role`/
-  `auth.uid()` stubs, re-applied idempotently, upgraded from populated `0001` legacy tables,
-  and checked with 211 behavioral assertions (RLS isolation, reservations, payment
-  confirmation, expiry, check-in, refunds, ledger allocation, append-only guards). It has
-  not been run against a live Supabase project and the app runtime still does not call it.
-  `0003_order_status_history.sql` was authored but not included in that local run. Treat the
-  Supabase path as unverified in production until applied and tested on a staging project.
-- **Midtrans/Xendit adapters are unverified against sandboxes.** Request/response shapes
-  follow the public API docs; signatures and webhook parsing are covered by unit tests
-  with locally computed signatures. In particular, provider-side refund APIs are not
-  implemented: admins refund in the provider dashboard and record it with
-  `mark_succeeded` + provider reference.
-- **No real email is sent.** Outbox rows are stored and marked sent by the built-in
-  dispatcher, which is a placeholder sink.
-- **Settlement payout is manual.** Finance/settlement pages are ledger-derived reports;
-  the app does not transfer money to organizers.
-- **Demo accounts** are automatically seeded outside production and are not present in
-  production unless `RUANG_SEED_DEMO=1` is set explicitly (do not use that for real data).
+| 1 | Product planning | Selesai (repo) | [`phase-1-architecture.md`](phase-1-architecture.md): requirements, architecture, ERD, RBAC matrix, workflows, release gates | Owner sign-off on commercial policies |
+| 2 | Foundation | Selesai (repo) + **Tersambung (Supabase)** | `scrypt` auth, `HttpOnly` sessions, `/account` profile/password/session revocation, dynamic navbar auth state, RBAC + tenant isolation, SQLite auto-upgrade schema, 6 Supabase migrations (`0001`–`20261226034500` live + `20261231083500_event_cover_url.sql` ready), Auth/Storage/Realtime/Edge Function `event-summary`, CI with `npm audit --audit-level=high` | Push `20261231083500_event_cover_url.sql` to hosted Supabase; rotate DB password if not yet rotated |
+| 3 | Core catalog | Selesai (repo) | Live home page discovery (`/`), `/events`, `/events/[slug]`, `/products`, event `cover_url` + Supabase Storage `event-media` uploader, multi-tier event create/edit/status, ticket tier add, merchandise CRUD with reserved-stock guard | Wire `DATA_BACKEND=supabase` runtime switch for full serverless catalog |
+| 4 | Commerce | Selesai (repo) | Server-authoritative pricing using per-org `fee_bps`, **Model A zero-leakage buyer-paid accounting** (`sum(sale) === order.total`), coupon preview (`POST /api/coupons/validate`), coupon release on expire/cancel/fail, idempotent checkout, 10-minute holds with countdown, customer order cancellation | — |
+| 5 | Payments | Selesai (repo) — sandbox **eksternal** | `manual`, `midtrans`, `xendit` adapters, `payments.redirect_url` persistence, concurrent `ensurePaymentIntent` dedupe, idempotent `settlePaid`, SHA-512/HMAC webhook verification with dedupe, late-payment reconciliation, demo route disabled in prod | Live sandbox Midtrans/Xendit credentials & public webhook callback tests |
+| 6 | Tickets | Selesai (repo) | Hash-only QR storage, HMAC-derived tokens, wallet copy/print/**PNG pass download**, real-time camera QR scanner (`BarcodeDetector` + audio/haptic feedback + manual fallback), event-scoped check-in stats & history | — |
+| 7 | Operations | Selesai (repo) | Organizer console (finance, orders, attendee search, event/ticket/product edit, org & event-scoped staff management, CSV export), Admin dashboard (KPIs, inline refund/manual confirm, org status/`fee_bps`, coupon CRUD, searchable/paginated orders & audit logs, manual maintenance), Resend outbox email sink (`src/lib/mailer.ts`), Upstash Redis rate limiter (`src/lib/rate-limit.ts`) | Supply `RESEND_API_KEY` + `MAIL_FROM`, `UPSTASH_REDIS_REST_*`, and automated organizer payouts |
+| 8 | Quality | Selesai (repo) | Comprehensive Vitest suite (auth/RBAC, commerce, payments, tickets, refunds, security audit, production features, motion cap, account/sessions, async rate limit & mailer), Knowns UI motion hygiene audit, production CSP hardening (`'unsafe-eval'` removed in prod), browser QA across desktop & mobile | Automated Playwright E2E in CI & load tests |
+| 9 | Production | Sebagian — **eksternal** | `.env.example`, Supabase Postgres RPC adapter (`src/lib/supabase/data-adapter.ts`), fail-closed security headers, cron endpoint, CI workflow | Deploy to Vercel/VPS, set production secrets, switch `DATA_BACKEND=supabase`, schedule `/api/cron/expire`, monitoring/alerts |
 
 ## Next steps for the owner
 
-1. Create the Supabase project, apply migrations `0001` → `0002` → `0003`, and verify RLS
-   with cross-tenant tests on staging.
-2. Decide the production runtime database: implement a Postgres/Supabase adapter behind the
-   service layer before deploying to a serverless host, or deploy the SQLite version to a
-   single long-lived server with a persistent disk.
-3. Register Midtrans/Xendit sandbox accounts, set `PAYMENT_PROVIDER`, server keys, webhook
-   URLs and tokens, then run sandbox payment + webhook + refund checks.
-4. Deploy (e.g. Vercel or a VPS), set secrets from `.env.example` (especially
-   `TICKET_SIGNING_SECRET`, `CRON_SECRET`, bootstrap admin), schedule `/api/cron/expire`,
-   add monitoring/alerting and rehearse backup/restore.
+1. Review & push `supabase/migrations/20261231083500_event_cover_url.sql` to `oofbincfdpairxhwcmjp` when ready.
+2. Rotate the Supabase database password in the dashboard if not already done.
+3. Configure optional production environment variables documented in `.env.example`: `DATA_BACKEND`, `UPSTASH_REDIS_REST_*`, `RESEND_API_KEY`, `MAIL_FROM`, `ADMIN_ALERT_EMAIL`, `TICKET_SIGNING_SECRET`, `CRON_SECRET`, and Midtrans/Xendit sandbox keys.
+4. Deploy to hosting (Vercel / VPS) and verify sandbox webhooks over HTTPS.

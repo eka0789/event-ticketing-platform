@@ -80,9 +80,22 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
             >
               <div
                 className={`bg-gradient-to-br ${e.color}`}
-                style={{ height: 148, display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                style={{
+                  height: 148,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  position: "relative",
+                  ...(e.coverUrl
+                    ? {
+                        backgroundImage: `linear-gradient(180deg, rgba(20,29,25,0.12), rgba(20,29,25,0.45)), url("${e.coverUrl}")`,
+                        backgroundSize: "cover",
+                        backgroundPosition: "center",
+                      }
+                    : {}),
+                }}
               >
-                <span style={{ fontSize: 48 }} aria-hidden="true">{e.emoji}</span>
+                {!e.coverUrl && <span style={{ fontSize: 48 }} aria-hidden="true">{e.emoji}</span>}
                 <span
                   style={{
                     position: "absolute",

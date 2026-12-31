@@ -3,7 +3,7 @@ import { z } from "zod";
 import { TicketAuthError, validateAndCheckin } from "@/lib/tickets";
 import { currentUser } from "@/lib/session";
 import { apiError, crossOriginRejected, readJson } from "@/lib/http";
-import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 
 const Schema = z.object({ token: z.string().min(8).max(300), eventId: z.string().max(120).optional().nullable() });
 
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return apiError(401, "UNAUTHENTICATED", "Silakan masuk sebagai staff check-in");
 
-  const limit = checkRateLimit(`checkin:${user.id}:${clientIp(req)}`, { limit: 120, windowMs: 60_000 });
+  const limit = await checkRateLimitAsync(`checkin:${user.id}:${clientIp(req)}`, { limit: 120, windowMs: 60_000 });
   if (!limit.ok) {
     return NextResponse.json(
       { error: { code: "RATE_LIMITED", message: "Terlalu banyak permintaan validasi tiket. Tunggu sebentar." } },

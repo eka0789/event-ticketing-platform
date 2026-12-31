@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS events (
   venue TEXT NOT NULL,
   starts_at TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  cover_url TEXT NOT NULL DEFAULT '',
   emoji TEXT NOT NULL DEFAULT '🎫',
   color TEXT NOT NULL DEFAULT 'from-indigo-600 to-fuchsia-600',
   organizer_name TEXT NOT NULL DEFAULT '',

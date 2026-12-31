@@ -23,7 +23,18 @@ export default async function EventDetail({ params }: { params: Promise<{ slug: 
 
       <section
         className={`bg-gradient-to-br ${e.color}`}
-        style={{ borderRadius: 16, overflow: "hidden", border: "1px solid #d8d8ce" }}
+        style={{
+          borderRadius: 16,
+          overflow: "hidden",
+          border: "1px solid #d8d8ce",
+          ...(e.coverUrl
+            ? {
+                backgroundImage: `url("${e.coverUrl}")`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+              }
+            : {}),
+        }}
       >
         <div style={{ background: "rgba(20, 29, 25, 0.56)", color: "#f7f6f0", padding: "clamp(24px, 4vw, 48px)" }}>
           <span

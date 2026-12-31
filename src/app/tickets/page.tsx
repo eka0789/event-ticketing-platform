@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, ExternalLink, Lock, LogOut, Printer, Ticket as TicketIcon } from "lucide-react";
+import { Copy, Download, ExternalLink, Lock, LogOut, Printer, Ticket as TicketIcon } from "lucide-react";
+import QRCode from "qrcode";
 import { QrImg } from "@/components/CartClient";
 import { idr } from "@/lib/core";
 
-type Ticket = { ticketId: string; eventTitle: string; category: string; token: string; status: string; checkedInAt: string | null };
+type Ticket = { ticketId: string; eventTitle: string; category: string; holderName?: string; token: string; status: string; checkedInAt: string | null };
 type Payment = { provider: string; status: string; instructions: string | null; redirectUrl?: string | null } | null;
 type Order = { id: string; status: string; total: number; expiresAt?: string | null; payment?: Payment; tickets: Ticket[] };
 type Refund = { id: string; orderId: string; amount: number; status: string };
@@ -88,6 +89,97 @@ export default function TicketsPage() {
     } catch {
       setMsgErr(true);
       setMsg("Tidak dapat menyalin kode secara otomatis.");
+    }
+  }
+
+  async function downloadTicketPng(t: Ticket & { orderId: string }) {
+    try {
+      const qrDataUrl = await QRCode.toDataURL(t.token, { width: 420, margin: 1 });
+      const qrImage = new Image();
+      await new Promise<void>((resolve, reject) => {
+        qrImage.onload = () => resolve();
+        qrImage.onerror = () => reject(new Error("Gagal merender QR"));
+        qrImage.src = qrDataUrl;
+      });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = 760;
+      canvas.height = 1020;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas tidak tersedia");
+
+      // Background paper
+      ctx.fillStyle = "#f7f6f0";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Card container
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#d8d8ce";
+      ctx.lineWidth = 3;
+      ctx.fillRect(48, 48, 664, 924);
+      ctx.strokeRect(48, 48, 664, 924);
+
+      // Dark header band
+      ctx.fillStyle = "#1d2925";
+      ctx.fillRect(48, 48, 664, 152);
+      ctx.fillStyle = "#d8f36a";
+      ctx.font = "bold 24px Arial, sans-serif";
+      ctx.fillText("RUANG · E-TIKET RESMI", 88, 108);
+      ctx.fillStyle = "#f7f6f0";
+      ctx.font = "bold 32px Arial, sans-serif";
+      ctx.fillText(t.eventTitle.slice(0, 36), 88, 158);
+
+      // Metadata
+      ctx.fillStyle = "#525c54";
+      ctx.font = "bold 18px Arial, sans-serif";
+      ctx.fillText("KATEGORI", 88, 256);
+      ctx.fillText("ORDER ID", 420, 256);
+      ctx.fillStyle = "#1d2925";
+      ctx.font = "bold 26px Arial, sans-serif";
+      ctx.fillText(t.category.slice(0, 22), 88, 292);
+      ctx.fillText(t.orderId, 420, 292);
+
+      if (t.holderName) {
+        ctx.fillStyle = "#525c54";
+        ctx.font = "bold 18px Arial, sans-serif";
+        ctx.fillText("PEMEGANG TIKET", 88, 352);
+        ctx.fillStyle = "#1d2925";
+        ctx.font = "bold 24px Arial, sans-serif";
+        ctx.fillText(t.holderName.slice(0, 32), 88, 386);
+      }
+
+      // Divider
+      ctx.strokeStyle = "#b8beb2";
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(88, 424);
+      ctx.lineTo(672, 424);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // QR code frame
+      ctx.fillStyle = "#faf9f4";
+      ctx.strokeStyle = "#d8d8ce";
+      ctx.lineWidth = 2;
+      ctx.fillRect(170, 456, 420, 420);
+      ctx.strokeRect(170, 456, 420, 420);
+      ctx.drawImage(qrImage, 190, 476, 380, 380);
+
+      // Footer code & hint
+      ctx.fillStyle = "#525c54";
+      ctx.font = "16px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(t.token.slice(0, 48), canvas.width / 2, 916);
+      ctx.font = "16px Arial, sans-serif";
+      ctx.fillText("Tunjukkan QR ini di pintu masuk · Berlaku satu kali check-in", canvas.width / 2, 946);
+
+      const link = document.createElement("a");
+      link.download = `tiket-${t.orderId}-${t.ticketId.slice(0, 8)}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    } catch {
+      setMsgErr(true);
+      setMsg("Gagal membuat file PNG tiket. Coba cetak melalui tombol Cetak Tiket.");
     }
   }
 
@@ -235,7 +327,7 @@ export default function TicketsPage() {
                 <p className="ruang-code" style={{ margin: 0, wordBreak: "break-all" }}>
                   Kode: {t.token.slice(0, 22)}...
                 </p>
-                <div className="no-print" style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                <div className="no-print" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 4 }}>
                   <button
                     type="button"
                     onClick={() => copyToken(t.ticketId, t.token)}
@@ -244,6 +336,16 @@ export default function TicketsPage() {
                     <Copy size={13} aria-hidden="true" />
                     {copiedId === t.ticketId ? "Tersalin" : "Salin kode"}
                   </button>
+                  {(t.status === "valid" || t.status === "checked_in") && (
+                    <button
+                      type="button"
+                      onClick={() => void downloadTicketPng(t)}
+                      className="ruang-btn ruang-btn-outline ruang-btn-sm"
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      Unduh PNG
+                    </button>
+                  )}
                 </div>
               </div>
             </article>

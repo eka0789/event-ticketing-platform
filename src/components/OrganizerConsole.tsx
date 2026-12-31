@@ -2,11 +2,227 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { PERMISSIONS } from "@/lib/permissions";
 import { idr } from "@/lib/core";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { uploadEventMedia, validateEventMediaFile } from "@/lib/supabase/storage";
 
 type TicketTierDraft = { name: string; price: string; quota: string; desc: string };
+
+async function tryUploadPosterFile(file: File): Promise<{ url?: string; error?: string }> {
+  const validationError = validateEventMediaFile(file);
+  if (validationError) return { error: validationError };
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase Storage belum dikonfigurasi. Tempel URL HTTPS poster secara manual." };
+  }
+  try {
+    const supabase = createSupabaseBrowserClient();
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) {
+      return { error: "Untuk mengunggah file ke Supabase Storage, masuk dulu lewat halaman /supabase-demo (Auth Supabase), atau tempel URL HTTPS poster." };
+    }
+    const uploaded = await uploadEventMedia(supabase, userData.user.id, file);
+    return { url: uploaded.publicUrl };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Gagal mengunggah poster" };
+  }
+}
+
+export function OrganizerEventEditor({
+  event,
+}: {
+  event: {
+    id: string;
+    title: string;
+    category: string;
+    city: string;
+    venue: string;
+    date: string;
+    desc: string;
+    coverUrl?: string;
+    status: "draft" | "published" | "cancelled";
+  };
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(event.title);
+  const [category, setCategory] = useState(event.category);
+  const [city, setCity] = useState(event.city);
+  const [venue, setVenue] = useState(event.venue);
+  const [date, setDate] = useState(event.date);
+  const [description, setDescription] = useState(event.desc);
+  const [coverUrl, setCoverUrl] = useState(event.coverUrl ?? "");
+  const [tierName, setTierName] = useState("");
+  const [tierPrice, setTierPrice] = useState("150000");
+  const [tierQuota, setTierQuota] = useState("50");
+  const [tierDesc, setTierDesc] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState(false);
+
+  async function saveDetails(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg("");
+    setErr(false);
+    try {
+      const res = await fetch(`/api/organizer/events/${encodeURIComponent(event.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          category,
+          city,
+          venue,
+          date,
+          description,
+          coverUrl,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message ?? "Gagal menyimpan perubahan event");
+      setMsg("Detail event berhasil disimpan.");
+      router.refresh();
+    } catch (e2) {
+      setErr(true);
+      setMsg(e2 instanceof Error ? e2.message : "Gagal menyimpan");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addTier(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tierName.trim()) return;
+    setBusy(true);
+    setMsg("");
+    setErr(false);
+    try {
+      const res = await fetch(`/api/organizer/events/${encodeURIComponent(event.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addTicketType: {
+            name: tierName.trim(),
+            price: Number(tierPrice),
+            quota: Number(tierQuota),
+            desc: tierDesc.trim() || undefined,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message ?? "Gagal menambah tipe tiket");
+      setTierName("");
+      setTierDesc("");
+      setMsg("Tipe tiket baru ditambahkan.");
+      router.refresh();
+    } catch (e2) {
+      setErr(true);
+      setMsg(e2 instanceof Error ? e2.message : "Gagal menambah tiket");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setMsg("");
+    setErr(false);
+    const out = await tryUploadPosterFile(file);
+    setUploading(false);
+    if (out.error) {
+      setErr(true);
+      setMsg(out.error);
+    } else if (out.url) {
+      setCoverUrl(out.url);
+      setMsg("Poster berhasil diunggah ke Supabase Storage. Klik Simpan Event untuk menerapkan.");
+    }
+    e.target.value = "";
+  }
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button type="button" onClick={() => setOpen((o) => !o)} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+        <Pencil size={13} aria-hidden="true" />
+        {open ? "Tutup Editor" : "Edit & Tambah Tiket"}
+      </button>
+
+      {open && (
+        <div className="kn-surface-enter" style={{ marginTop: 12, padding: 14, borderRadius: 10, border: "1px solid #d8d8ce", background: "#ffffff", display: "grid", gap: 14 }}>
+          <form onSubmit={saveDetails} style={{ display: "grid", gap: 10 }}>
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              <label className="ruang-label" style={{ fontSize: 12 }}>
+                Judul
+                <input required minLength={3} value={title} onChange={(e) => setTitle(e.target.value)} className="ruang-input" style={{ minHeight: 38, fontSize: 13 }} />
+              </label>
+              <label className="ruang-label" style={{ fontSize: 12 }}>
+                Kategori
+                <input value={category} onChange={(e) => setCategory(e.target.value)} className="ruang-input" style={{ minHeight: 38, fontSize: 13 }} />
+              </label>
+              <label className="ruang-label" style={{ fontSize: 12 }}>
+                Kota
+                <input required value={city} onChange={(e) => setCity(e.target.value)} className="ruang-input" style={{ minHeight: 38, fontSize: 13 }} />
+              </label>
+              <label className="ruang-label" style={{ fontSize: 12 }}>
+                Venue
+                <input required value={venue} onChange={(e) => setVenue(e.target.value)} className="ruang-input" style={{ minHeight: 38, fontSize: 13 }} />
+              </label>
+              <label className="ruang-label" style={{ fontSize: 12 }}>
+                Tanggal
+                <input required type="date" value={date} onChange={(e) => setDate(e.target.value)} className="ruang-input" style={{ minHeight: 38, fontSize: 13 }} />
+              </label>
+              <label className="ruang-label" style={{ fontSize: 12 }}>
+                URL Poster (HTTPS)
+                <input value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} placeholder="https://..." className="ruang-input" style={{ minHeight: 38, fontSize: 13 }} />
+              </label>
+            </div>
+            <label className="ruang-label" style={{ fontSize: 12 }}>
+              Deskripsi
+              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="ruang-textarea" style={{ minHeight: 64, fontSize: 13 }} />
+            </label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <button type="submit" disabled={busy || uploading} className="ruang-btn ruang-btn-primary ruang-btn-sm">
+                {busy ? "Menyimpan..." : "Simpan Event"}
+              </button>
+              <label className="ruang-btn ruang-btn-outline ruang-btn-sm" style={{ cursor: uploading ? "wait" : "pointer" }}>
+                <Upload size={13} aria-hidden="true" />
+                {uploading ? "Mengunggah..." : "Upload Poster"}
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} className="sr-only" disabled={uploading} />
+              </label>
+            </div>
+          </form>
+
+          <form onSubmit={addTier} style={{ display: "grid", gap: 8, paddingTop: 12, borderTop: "1px dashed #d8d8ce" }}>
+            <strong style={{ fontSize: 12, color: "#1d2925" }}>Tambah Tipe Tiket Baru</strong>
+            <div className="grid sm:grid-cols-3 gap-2">
+              <input required value={tierName} onChange={(e) => setTierName(e.target.value)} placeholder="Nama (mis. VIP)" className="ruang-input" style={{ minHeight: 38, fontSize: 13 }} />
+              <input required type="number" min={0} step={1} value={tierPrice} onChange={(e) => setTierPrice(e.target.value)} placeholder="Harga" className="ruang-input tabular-nums" style={{ minHeight: 38, fontSize: 13 }} />
+              <input required type="number" min={1} step={1} value={tierQuota} onChange={(e) => setTierQuota(e.target.value)} placeholder="Kuota" className="ruang-input tabular-nums" style={{ minHeight: 38, fontSize: 13 }} />
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <input value={tierDesc} onChange={(e) => setTierDesc(e.target.value)} placeholder="Keterangan (opsional)" className="ruang-input" style={{ minHeight: 38, fontSize: 13, flex: "1 1 180px" }} />
+              <button type="submit" disabled={busy} className="ruang-btn ruang-btn-success ruang-btn-sm">
+                <Plus size={13} aria-hidden="true" />
+                Tambah Tiket
+              </button>
+            </div>
+          </form>
+
+          {msg && (
+            <div role={err ? "alert" : "status"} className={`ruang-alert ${err ? "ruang-alert-error" : "ruang-alert-success"}`} style={{ padding: "8px 12px", fontSize: 12 }}>
+              <span>{msg}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function OrganizerEventStatus({
   eventId,
@@ -321,12 +537,34 @@ export function OrganizerProductPanel({
     }
   }
 
+  async function quickEditProduct(productId: string, nextPrice: number, nextStock: number) {
+    setBusy(true);
+    setMsg("");
+    setErr(false);
+    try {
+      const res = await fetch(`/api/organizer/products/${encodeURIComponent(productId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ price: nextPrice, stock: nextStock }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message ?? "Gagal memperbarui harga/stok");
+      setMsg("Harga dan stok produk diperbarui.");
+      router.refresh();
+    } catch (e2) {
+      setErr(true);
+      setMsg(e2 instanceof Error ? e2.message : "Gagal memperbarui harga/stok");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="ruang-card" style={{ display: "grid", gap: 16 }}>
       <div>
         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Kelola Merchandise</h2>
         <p className="ruang-hint" style={{ margin: "6px 0 0" }}>
-          Tambah produk baru atau aktif/nonaktifkan tampilan produk di katalog publik.
+          Tambah produk baru, ubah harga/stok langsung, atau aktif/nonaktifkan tampilan produk di katalog publik.
         </p>
       </div>
 
@@ -347,29 +585,14 @@ export function OrganizerProductPanel({
               {products.map((p) => {
                 const isActive = p.active === 1;
                 return (
-                  <tr key={p.id}>
-                    <td><strong>{p.name}</strong></td>
-                    <td>{p.category}</td>
-                    <td className="tabular-nums" style={{ textAlign: "right" }}>{idr(p.price)}</td>
-                    <td className="tabular-nums" style={{ textAlign: "right" }}>
-                      {p.stock} <span style={{ color: "#525c54", fontSize: 11 }}>(ditahan {p.reserved})</span>
-                    </td>
-                    <td>
-                      <span className={`ruang-badge ${isActive ? "ruang-badge-success" : "ruang-badge-neutral"}`}>
-                        {isActive ? "aktif" : "nonaktif"}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => toggleActive(p.id, !isActive)}
-                        className="ruang-btn ruang-btn-outline ruang-btn-sm"
-                      >
-                        {isActive ? "Nonaktifkan" : "Aktifkan"}
-                      </button>
-                    </td>
-                  </tr>
+                  <ProductRow
+                    key={p.id}
+                    product={p}
+                    isActive={isActive}
+                    busy={busy}
+                    onToggle={() => toggleActive(p.id, !isActive)}
+                    onSave={(priceVal, stockVal) => quickEditProduct(p.id, priceVal, stockVal)}
+                  />
                 );
               })}
             </tbody>
@@ -500,6 +723,97 @@ export function OrganizerAttendeesTable({
   );
 }
 
+function ProductRow({
+  product,
+  isActive,
+  busy,
+  onToggle,
+  onSave,
+}: {
+  product: { id: string; name: string; category: string; price: number; stock: number; reserved: number };
+  isActive: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onSave: (price: number, stock: number) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [price, setPrice] = useState(String(product.price));
+  const [stock, setStock] = useState(String(product.stock));
+
+  return (
+    <tr>
+      <td><strong>{product.name}</strong></td>
+      <td>{product.category}</td>
+      <td className="tabular-nums" style={{ textAlign: "right" }}>
+        {editing ? (
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            className="ruang-input tabular-nums"
+            style={{ minHeight: 32, width: 100, fontSize: 12, padding: "0 6px" }}
+          />
+        ) : (
+          idr(product.price)
+        )}
+      </td>
+      <td className="tabular-nums" style={{ textAlign: "right" }}>
+        {editing ? (
+          <input
+            type="number"
+            min={product.reserved}
+            step={1}
+            value={stock}
+            onChange={(e) => setStock(e.target.value)}
+            className="ruang-input tabular-nums"
+            style={{ minHeight: 32, width: 76, fontSize: 12, padding: "0 6px" }}
+          />
+        ) : (
+          <>
+            {product.stock} <span style={{ color: "#525c54", fontSize: 11 }}>(ditahan {product.reserved})</span>
+          </>
+        )}
+      </td>
+      <td>
+        <span className={`ruang-badge ${isActive ? "ruang-badge-success" : "ruang-badge-neutral"}`}>
+          {isActive ? "aktif" : "nonaktif"}
+        </span>
+      </td>
+      <td>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {editing ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  onSave(Number(price), Number(stock));
+                  setEditing(false);
+                }}
+                className="ruang-btn ruang-btn-success ruang-btn-sm"
+              >
+                Simpan
+              </button>
+              <button type="button" disabled={busy} onClick={() => setEditing(false)} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+                Batal
+              </button>
+            </>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => setEditing(true)} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+              Edit
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={onToggle} className="ruang-btn ruang-btn-outline ruang-btn-sm">
+            {isActive ? "Nonaktifkan" : "Aktifkan"}
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 export function OrganizerConsole({
   orgId,
   canEvents = true,
@@ -517,6 +831,8 @@ export function OrganizerConsole({
   const [venue, setVenue] = useState("");
   const [date, setDate] = useState("");
   const [description, setDescription] = useState("");
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverUploading, setCoverUploading] = useState(false);
   const [tiers, setTiers] = useState<TicketTierDraft[]>([{ name: "Regular", price: "100000", quota: "100", desc: "" }]);
   const [eventMsg, setEventMsg] = useState("");
   const [eventErr, setEventErr] = useState(false);
@@ -557,6 +873,7 @@ export function OrganizerConsole({
           venue,
           date,
           description,
+          coverUrl: coverUrl.trim() || undefined,
           tickets: tiers.map((t) => ({
             name: t.name,
             price: Number(t.price),
@@ -573,6 +890,7 @@ export function OrganizerConsole({
       setVenue("");
       setDate("");
       setDescription("");
+      setCoverUrl("");
       setTiers([{ name: "Regular", price: "100000", quota: "100", desc: "" }]);
       router.refresh();
     } catch (err) {
@@ -641,6 +959,41 @@ export function OrganizerConsole({
             Deskripsi
             <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="ruang-textarea" placeholder="Ceritakan singkat tentang acara ini." />
           </label>
+          <div style={{ display: "grid", gap: 6 }}>
+            <label className="ruang-label">
+              <span>URL Poster Event <span className="ruang-hint">(opsional, HTTPS)</span></span>
+              <input value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} className="ruang-input" placeholder="https://.../poster.jpg" />
+            </label>
+            <div>
+              <label className="ruang-btn ruang-btn-outline ruang-btn-sm" style={{ cursor: coverUploading ? "wait" : "pointer" }}>
+                <Upload size={13} aria-hidden="true" />
+                {coverUploading ? "Mengunggah..." : "Upload Poster ke Supabase"}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  disabled={coverUploading}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setCoverUploading(true);
+                    setEventMsg("");
+                    setEventErr(false);
+                    const out = await tryUploadPosterFile(file);
+                    setCoverUploading(false);
+                    if (out.error) {
+                      setEventErr(true);
+                      setEventMsg(out.error);
+                    } else if (out.url) {
+                      setCoverUrl(out.url);
+                      setEventMsg("Poster berhasil diunggah.");
+                    }
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+          </div>
 
           <fieldset style={{ border: "1px solid #d8d8ce", borderRadius: 10, padding: 14, background: "#faf9f4", display: "grid", gap: 12 }}>
             <legend style={{ fontSize: 13, fontWeight: 700, padding: "0 6px", color: "#1d2925" }}>

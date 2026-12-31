@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { runMaintenance } from "@/lib/payments";
-import { dispatchOutbox } from "@/lib/reporting";
+import { dispatchOutboxAsync } from "@/lib/reporting";
 import { apiError } from "@/lib/http";
 
 /** Scheduled maintenance endpoint (e.g. Vercel Cron every minute):
@@ -15,6 +15,10 @@ export async function POST(req: Request) {
   const ok = given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
   if (!ok) return apiError(401, "UNAUTHORIZED", "Token cron tidak valid");
   const maintenance = runMaintenance();
-  const dispatched = dispatchOutbox();
-  return NextResponse.json({ ...maintenance, dispatched });
+  const outbox = await dispatchOutboxAsync();
+  return NextResponse.json({
+    ...maintenance,
+    dispatched: outbox.sent + outbox.skipped,
+    outbox,
+  });
 }

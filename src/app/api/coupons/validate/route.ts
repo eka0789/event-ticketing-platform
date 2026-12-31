@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { CheckoutError, previewCouponPricing } from "@/lib/commerce";
-import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 import { currentUser } from "@/lib/session";
 import { apiError, crossOriginRejected, readJson } from "@/lib/http";
 
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return apiError(401, "UNAUTHENTICATED", "Silakan masuk terlebih dahulu");
 
-  const rl = checkRateLimit(`coupon:${user.id}:${clientIp(req)}`, { limit: 30, windowMs: 60_000 });
+  const rl = await checkRateLimitAsync(`coupon:${user.id}:${clientIp(req)}`, { limit: 30, windowMs: 60_000 });
   if (!rl.ok) {
     return NextResponse.json(
       { error: { code: "RATE_LIMITED", message: "Terlalu banyak percobaan validasi kupon. Coba lagi sebentar." } },

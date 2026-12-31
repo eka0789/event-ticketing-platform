@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { freshDb, getDb } from "../src/lib/db";
+import { AccountError, changeAccountPassword, listAccountSessions, revokeOtherAccountSessions, updateAccountProfile } from "../src/lib/account";
 import { AdminError, createCoupon, listCoupons, updateCoupon, updateOrganization } from "../src/lib/admin";
-import { addTicketType, CatalogError, createEvent, createProduct, listPublicEvents, updateEvent, updateProduct } from "../src/lib/catalog";
+import { addTicketType, CatalogError, createEvent, createProduct, listPublicEvents, sanitizeCoverUrl, updateEvent, updateProduct } from "../src/lib/catalog";
 import { checkout, CheckoutError, previewCouponPricing, settlePaid } from "../src/lib/commerce";
+import { buildOutboxEmail } from "../src/lib/mailer";
 import { assignEventStaff, listEventStaff, OrgError, removeEventStaff } from "../src/lib/orgs";
-import { orgFinance, orgOrders, platformSummary } from "../src/lib/reporting";
+import { checkRateLimitAsync, resetRateLimits } from "../src/lib/rate-limit";
+import { dispatchOutboxAsync, orgFinance, orgOrders, platformSummary } from "../src/lib/reporting";
+import { isSupabaseBackendEnabled } from "../src/lib/supabase/data-adapter";
 import { eventCheckinStats, ticketsForOrder, validateAndCheckin } from "../src/lib/tickets";
 import { MOTION_TOKENS, staggerDelayMs } from "../src/lib/motion";
-import { signIn } from "../src/lib/auth";
+import { signIn, userForSessionToken } from "../src/lib/auth";
 import { eventIdFor } from "../src/lib/seed";
 import { newCustomer } from "./helpers";
 
@@ -211,5 +215,123 @@ describe("Knowns UI motion tokens & stagger cap", () => {
     expect(staggerDelayMs(2, 3)).toBe(96);
     expect(staggerDelayMs(19, 20)).toBeLessThanOrEqual(MOTION_TOKENS.maxStaggerSpread);
     expect(staggerDelayMs(49, 50)).toBe(240);
+  });
+});
+
+describe("account profile, password change & session management", () => {
+  it("updates display name, verifies old password, and revokes only other sessions", () => {
+    const db = getDb();
+    const s1 = signIn({ email: "customer@ruang.local", password: "Customer#2026" });
+    const s2 = signIn({ email: "customer@ruang.local", password: "Customer#2026" });
+    const s3 = signIn({ email: "customer@ruang.local", password: "Customer#2026" });
+
+    const updated = updateAccountProfile(db, s1.user.id, { name: "Rina Baru" });
+    expect(updated.name).toBe("Rina Baru");
+    expect(() => updateAccountProfile(db, s1.user.id, { name: "A" })).toThrow(AccountError);
+
+    const sessions = listAccountSessions(db, s1.user.id, s1.token);
+    expect(sessions).toHaveLength(3);
+    expect(sessions.filter((s) => s.isCurrent)).toHaveLength(1);
+
+    expect(revokeOtherAccountSessions(db, s1.user.id, s1.token).revoked).toBe(2);
+    expect(userForSessionToken(s1.token)).not.toBeNull();
+    expect(userForSessionToken(s2.token)).toBeNull();
+    expect(userForSessionToken(s3.token)).toBeNull();
+
+    const s4 = signIn({ email: "customer@ruang.local", password: "Customer#2026" });
+    expect(() =>
+      changeAccountPassword(db, s1.user.id, {
+        currentPassword: "WrongPassword1",
+        newPassword: "NewPassword#2027",
+        currentToken: s1.token,
+      }),
+    ).toThrow(AccountError);
+
+    const pwRes = changeAccountPassword(db, s1.user.id, {
+      currentPassword: "Customer#2026",
+      newPassword: "NewPassword#2027",
+      currentToken: s1.token,
+    });
+    expect(pwRes.revokedSessions).toBe(1);
+    expect(userForSessionToken(s1.token)).not.toBeNull();
+    expect(userForSessionToken(s4.token)).toBeNull();
+    expect(signIn({ email: "customer@ruang.local", password: "NewPassword#2027" }).user.id).toBe(s1.user.id);
+  });
+});
+
+describe("event coverUrl validation", () => {
+  it("accepts HTTPS URLs and rejects insecure or malformed schemes", () => {
+    expect(sanitizeCoverUrl("")).toBe("");
+    expect(sanitizeCoverUrl("https://oofbincfdpairxhwcmjp.supabase.co/storage/v1/object/public/event-media/poster.webp")).toContain("https://");
+    expect(() => sanitizeCoverUrl("http://example.com/poster.jpg")).toThrow(CatalogError);
+    expect(() => sanitizeCoverUrl("javascript:alert(1)")).toThrow(CatalogError);
+
+    const db = getDb();
+    const ev = createEvent("org-aktifkoding", owner().id, {
+      title: "Poster Event",
+      city: "Jakarta",
+      venue: "TIM",
+      date: "2027-05-10",
+      coverUrl: "https://example.com/banner.jpg",
+      tickets: [{ name: "Regular", price: 50000, quota: 10 }],
+    }, db);
+    expect(ev.coverUrl).toBe("https://example.com/banner.jpg");
+
+    const cleared = updateEvent(ev.id, "org-aktifkoding", owner().id, { coverUrl: "" }, db);
+    expect(cleared.coverUrl).toBe("");
+  });
+});
+
+describe("distributed rate limiter, mailer outbox & supabase backend switch", () => {
+  it("uses local fallback without Upstash env and calls Upstash REST pipeline when configured", async () => {
+    resetRateLimits();
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    expect((await checkRateLimitAsync("async-local", { limit: 1, windowMs: 10_000, now: 1000 })).ok).toBe(true);
+    expect((await checkRateLimitAsync("async-local", { limit: 1, windowMs: 10_000, now: 1001 })).ok).toBe(false);
+
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-token");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify([{ result: 2 }, { result: 1 }, { result: 5000 }]), { status: 200 }));
+    const blocked = await checkRateLimitAsync("async-redis", { limit: 1, windowMs: 10_000 });
+    expect(blocked).toEqual({ ok: false, remaining: 0, retryAfterSec: 5 });
+  });
+
+  it("builds transactional emails and dispatches outbox rows via audit sink or Resend", async () => {
+    const db = getDb();
+    const mail = buildOutboxEmail("order.paid", { orderId: "ORD-123", email: "buyer@example.com", name: "Rina", total: 100000 });
+    expect(mail?.to).toBe("buyer@example.com");
+    expect(mail?.subject).toContain("ORD-123");
+
+    db.run("insert into outbox (id, topic, payload, status, attempts, created_at) values (?, 'order.paid', ?, 'pending', 0, ?)", "ob-1", JSON.stringify({ orderId: "ORD-123", email: "buyer@example.com", name: "Rina", total: 100000 }), new Date().toISOString());
+    vi.stubEnv("RESEND_API_KEY", "");
+    vi.stubEnv("MAIL_FROM", "");
+    const sinkRes = await dispatchOutboxAsync(db);
+    expect(sinkRes).toEqual({ sent: 0, failed: 0, skipped: 1, mode: "audit_sink" });
+
+    db.run("insert into outbox (id, topic, payload, status, attempts, created_at) values (?, 'order.paid', ?, 'pending', 0, ?)", "ob-2", JSON.stringify({ orderId: "ORD-456", email: "buyer@example.com", name: "Rina", total: 200000 }), new Date().toISOString());
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    vi.stubEnv("MAIL_FROM", "Ruang <no-reply@ruang.id>");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ id: "email-1" }), { status: 200 }));
+    const resendRes = await dispatchOutboxAsync(db);
+    expect(resendRes).toEqual({ sent: 1, failed: 0, skipped: 0, mode: "resend" });
+
+    db.run("insert into outbox (id, topic, payload, status, attempts, created_at) values (?, 'order.paid', ?, 'pending', 4, ?)", "ob-3", JSON.stringify({ orderId: "ORD-789", email: "buyer@example.com", name: "Rina", total: 300000 }), new Date().toISOString());
+    vi.stubGlobal("fetch", async () => new Response("rate limited", { status: 429 }));
+    const failRes = await dispatchOutboxAsync(db);
+    expect(failRes).toEqual({ sent: 0, failed: 1, skipped: 0, mode: "resend" });
+    expect(db.get<{ status: string }>("select status from outbox where id = 'ob-3'")?.status).toBe("failed");
+  });
+
+  it("gates Supabase runtime backend strictly behind DATA_BACKEND=supabase + credentials", () => {
+    vi.stubEnv("DATA_BACKEND", "sqlite");
+    expect(isSupabaseBackendEnabled()).toBe(false);
+    vi.stubEnv("DATA_BACKEND", "supabase");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    expect(isSupabaseBackendEnabled()).toBe(false);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+    expect(isSupabaseBackendEnabled()).toBe(true);
   });
 });

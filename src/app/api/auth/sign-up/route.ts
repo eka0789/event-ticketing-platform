@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AuthError, signUp } from "@/lib/auth";
 import { setSessionCookie } from "@/lib/session";
 import { apiError, crossOriginRejected, readJson } from "@/lib/http";
-import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 
 const Schema = z.object({
   email: z.string().max(200),
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   const cross = crossOriginRejected(req);
   if (cross) return cross;
 
-  const limit = checkRateLimit(`sign-up:${clientIp(req)}`, { limit: 10, windowMs: 10 * 60_000 });
+  const limit = await checkRateLimitAsync(`sign-up:${clientIp(req)}`, { limit: 10, windowMs: 10 * 60_000 });
   if (!limit.ok) {
     return NextResponse.json(
       { error: { code: "RATE_LIMITED", message: "Terlalu banyak percobaan pendaftaran. Coba lagi nanti." } },

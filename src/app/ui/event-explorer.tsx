@@ -137,12 +137,17 @@ export function EventExplorer({ categories, events }: { categories: string[]; ev
               key={event.id}
               style={{ ["--stagger-delay" as string]: `${staggerDelayMs(index, visibleEvents.length)}ms` }}
             >
-              <div className={`event-art event-${event.tone}`}>
-                <span className="event-index">NO. {event.id}</span>
-                <span className="event-monogram">{event.image}</span>
-                <span className="event-ornament" aria-hidden="true">
-                  {event.tone === "sunset" ? "✳" : event.tone === "night" ? "◉" : event.tone === "lime" ? "✺" : "✳"}
-                </span>
+              <div
+                className={`event-art event-${event.tone}`}
+                style={event.coverUrl ? { backgroundImage: `linear-gradient(180deg, rgba(20,29,25,0.18), rgba(20,29,25,0.52)), url("${event.coverUrl}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+              >
+                <span className="event-index" style={event.coverUrl ? { color: "#f7f6f0" } : undefined}>NO. {event.id}</span>
+                {!event.coverUrl && <span className="event-monogram">{event.image}</span>}
+                {!event.coverUrl && (
+                  <span className="event-ornament" aria-hidden="true">
+                    {event.tone === "sunset" ? "✳" : event.tone === "night" ? "◉" : event.tone === "lime" ? "✺" : "✳"}
+                  </span>
+                )}
                 {event.featured && <span className="featured-badge">PILIHAN RUANG</span>}
                 <button
                   type="button"
@@ -155,7 +160,14 @@ export function EventExplorer({ categories, events }: { categories: string[]; ev
                 </button>
               </div>
               <div className="event-details">
-                <div className="event-category">{event.category}</div>
+                <div className="event-category" style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                  <span>{event.category}</span>
+                  {typeof event.remaining === "number" && (
+                    <span className="tabular-nums" style={{ color: "#525c54", fontWeight: 600 }}>
+                      Sisa {event.remaining}
+                    </span>
+                  )}
+                </div>
                 <h3>{event.title}</h3>
                 <div className="event-meta">
                   <span><CalendarDays size={14} aria-hidden="true" />{event.date}</span>
@@ -164,9 +176,9 @@ export function EventExplorer({ categories, events }: { categories: string[]; ev
                 <div className="event-card-foot">
                   <span>Mulai <strong className="tabular-nums">{event.price}</strong></span>
                   <Link
-                    href={`/events?q=${encodeURIComponent(event.category.toLowerCase())}`}
+                    href={event.slug ? `/events/${event.slug}` : `/events?q=${encodeURIComponent(event.category.toLowerCase())}`}
                     className="event-open"
-                    aria-label={`Lihat tiket kategori ${event.category} untuk ${event.title}`}
+                    aria-label={`Lihat tiket untuk ${event.title}`}
                   >
                     <ArrowUpRight size={17} aria-hidden="true" />
                   </Link>

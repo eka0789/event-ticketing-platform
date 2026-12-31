@@ -84,9 +84,13 @@ export function createDb(location = ":memory:", opts: { seed?: boolean } = {}): 
 }
 
 function ensureSchemaUpgrades(db: AppDb) {
-  const cols = db.all<{ name: string }>("PRAGMA table_info(payments)");
-  if (cols.length > 0 && !cols.some((c) => c.name === "redirect_url")) {
+  const paymentCols = db.all<{ name: string }>("PRAGMA table_info(payments)");
+  if (paymentCols.length > 0 && !paymentCols.some((c) => c.name === "redirect_url")) {
     db.exec("ALTER TABLE payments ADD COLUMN redirect_url TEXT;");
+  }
+  const eventCols = db.all<{ name: string }>("PRAGMA table_info(events)");
+  if (eventCols.length > 0 && !eventCols.some((c) => c.name === "cover_url")) {
+    db.exec("ALTER TABLE events ADD COLUMN cover_url TEXT NOT NULL DEFAULT '';");
   }
 }
 

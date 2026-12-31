@@ -1,18 +1,43 @@
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Compass, Ticket } from "lucide-react";
+import { listPublicEvents } from "@/lib/catalog";
+import { idr } from "@/lib/core";
 import { EventExplorer, EventSearchPanel } from "./ui/event-explorer";
 import { HeroTicketStage, ScrollReveal } from "@/components/MotionPrimitives";
 
-const events = [
-  { id: "01", title: "The Jakarta Sessions", category: "MUSIC", date: "24 AUG · 19:00", place: "M Bloc Space, Jakarta", price: "Rp 185.000", tone: "sunset", image: "JKT", featured: true },
-  { id: "02", title: "Afterhours / Vol. 04", category: "NIGHTLIFE", date: "30 AUG · 21:00", place: "Kuningan City, Jakarta", price: "Rp 120.000", tone: "night", image: "AH", featured: false },
-  { id: "03", title: "Sunda on the Table", category: "FOOD & DRINK", date: "06 SEP · 11:00", place: "Taman Ismail Marzuki", price: "Rp 95.000", tone: "lime", image: "SOT", featured: false },
-  { id: "04", title: "Good Things Take Time", category: "ART & CULTURE", date: "13 SEP · 10:00", place: "Dia.Lo.Gue, Kemang", price: "Rp 75.000", tone: "blue", image: "GTT", featured: false },
-];
+export const dynamic = "force-dynamic";
 
-const categories = ["All events", "Music", "Art & culture", "Food & drink", "Nightlife", "Community"];
+const TONES = ["sunset", "night", "lime", "blue"] as const;
+
+function monogram(title: string): string {
+  const words = title.replace(/[^a-zA-Z0-9\s]/g, "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "EV";
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  return words.slice(0, 3).map((w) => w[0]).join("").toUpperCase();
+}
 
 export default function Home() {
+  const catalog = listPublicEvents();
+  const events = catalog.slice(0, 6).map((e, idx) => {
+    const isFree = e.tickets.some((t) => t.price === 0);
+    const minPrice = e.tickets.length ? Math.min(...e.tickets.map((t) => t.price)) : 0;
+    const remaining = e.tickets.reduce((sum, t) => sum + t.remaining, 0);
+    return {
+      id: String(idx + 1).padStart(2, "0"),
+      slug: e.slug,
+      title: e.title,
+      category: e.category.toUpperCase(),
+      date: e.date,
+      place: `${e.venue}, ${e.city}`,
+      price: isFree ? "Gratis" : idr(minPrice),
+      tone: TONES[idx % TONES.length],
+      image: monogram(e.title),
+      featured: idx === 0,
+      remaining,
+      coverUrl: e.coverUrl || undefined,
+    };
+  });
+  const categories = ["All events", ...new Set(catalog.slice(0, 6).map((e) => e.category))];
   return (
     <>
       <div className="announcement">
@@ -75,7 +100,7 @@ export default function Home() {
           </div>
           <div className="art-flower flower-one" aria-hidden="true">✳</div>
           <div className="art-flower flower-two" aria-hidden="true">✳</div>
-          <div className="art-caption"><span>01 / 04</span><span>JAKARTA · ID</span></div>
+          <div className="art-caption"><span>01 / {String(Math.max(1, events.length)).padStart(2, "0")}</span><span>{catalog[0]?.city.toUpperCase() ?? "JAKARTA"} · ID</span></div>
         </HeroTicketStage>
       </section>
 

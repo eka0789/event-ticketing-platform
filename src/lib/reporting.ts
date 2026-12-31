@@ -1,6 +1,8 @@
 import type { AppDb } from "./db";
 import { getDb } from "./db";
 import { allocateOrderByOrg, loadFeeBpsByOrg, rowToOrder, type OrderRow, type OrderView } from "./commerce";
+import { sendOutboxNotification } from "./mailer";
+import { audit } from "./rbac";
 
 type LedgerSum = { kind: string; total: number | null };
 
@@ -95,8 +97,7 @@ export function outboxPending(db: AppDb = getDb(), limit = 50) {
   return db.all<{ id: string; topic: string; payload: string; status: string; attempts: number; created_at: string }>("select * from outbox order by created_at desc limit ?", limit);
 }
 
-/** Minimal outbox dispatcher: marks pending notifications as sent via the configured sink.
- *  The default sink is the audit log (no external email credentials required). */
+/** Minimal synchronous outbox dispatcher: marks pending notifications as sent via the local audit sink. */
 export function dispatchOutbox(db: AppDb = getDb(), limit = 50): number {
   return db.tx(() => {
     const rows = db.all<{ id: string }>("select id from outbox where status = 'pending' order by created_at limit ?", limit);
@@ -105,4 +106,70 @@ export function dispatchOutbox(db: AppDb = getDb(), limit = 50): number {
     }
     return rows.length;
   });
+}
+
+const MAX_OUTBOX_ATTEMPTS = 5;
+
+/**
+ * Async outbox dispatcher wired to the transactional email sink (Resend).
+ * Falls back cleanly to audit-sink marking when RESEND_API_KEY / MAIL_FROM are unset.
+ */
+export async function dispatchOutboxAsync(
+  db: AppDb = getDb(),
+  limit = 50,
+): Promise<{ sent: number; failed: number; skipped: number; mode: "resend" | "audit_sink" }> {
+  const rows = db.all<{ id: string; topic: string; payload: string; attempts: number }>(
+    "select id, topic, payload, attempts from outbox where status = 'pending' order by created_at limit ?",
+    limit,
+  );
+  let sent = 0;
+  let failed = 0;
+  let skipped = 0;
+  let lastMode: "resend" | "audit_sink" = "audit_sink";
+
+  for (const r of rows) {
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(r.payload) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        payload = parsed as Record<string, unknown>;
+      }
+    } catch {
+      payload = {};
+    }
+
+    const res = await sendOutboxNotification(r.topic, payload);
+    lastMode = res.mode;
+    const nextAttempts = r.attempts + 1;
+    const now = new Date().toISOString();
+
+    if (res.delivered || res.mode === "audit_sink") {
+      db.run(
+        "update outbox set status = 'sent', attempts = ?, sent_at = ? where id = ?",
+        nextAttempts,
+        now,
+        r.id,
+      );
+      if (res.delivered) sent += 1;
+      else skipped += 1;
+    } else {
+      const nextStatus = nextAttempts >= MAX_OUTBOX_ATTEMPTS ? "failed" : "pending";
+      db.run(
+        "update outbox set status = ?, attempts = ? where id = ?",
+        nextStatus,
+        nextAttempts,
+        r.id,
+      );
+      audit(db, {
+        actorRole: "system",
+        action: "outbox.dispatch_failed",
+        targetType: "outbox",
+        targetId: r.id,
+        meta: { topic: r.topic, attempts: nextAttempts, status: nextStatus, error: res.error ?? "unknown" },
+      });
+      failed += 1;
+    }
+  }
+
+  return { sent, failed, skipped, mode: lastMode };
 }
